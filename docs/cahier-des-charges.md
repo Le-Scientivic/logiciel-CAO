@@ -202,6 +202,18 @@ Cette fonctionnalité doit être conçue une seule fois dans le socle et réutil
 - Les joints peuvent être réalisés par une **représentation 3D** (créée depuis un joint vide, §4.3).
 - La manipulation directe d'objets 3D (édition géométrique) est hors périmètre v0 : elle fera l'objet d'un complément de cahier des charges.
 
+### 4.6 Mode « Électronique »
+
+Le mode Électronique partage le début avec les autres modes : l'**analyse fonctionnelle A0** (§4.1, mêmes bulles et interactions). À la place du schéma cinématique, l'élément réalisateur d'une bulle peut être un **schéma électronique**.
+
+- **Barre de sélection de composant** : les types de composants du projet sont proposés dans une liste (barre d'outils du schéma) ; si le composant n'existe pas, on le **crée** (panneau « Composants » : nom, nombre d'entrées, nombre de sorties, fiche technique facultative).
+- **Composants à broches** : chaque type a des **entrées et sorties particulières** (broches `E1…En` à gauche, `S1…Sm` à droite avant rotation).
+- **Rotation** : un composant posé peut être **tourné** par quarts de tour (bouton ou touche R) ; le **texte reste horizontal**, seules les **broches tournent** autour du composant.
+- **Fiche technique** : à la création d'un type de composant, on peut **lier un PDF** (le fichier est référencé, pas dupliqué) ; quand un composant est sélectionné, la fiche est **visualisée sur le côté** (inspecteur).
+- Question ouverte : le rendu du PDF **dans** l'application attend une bibliothèque de rendu PDF (ex. pdfium, bibliothèque native) ; v0 l'ouvre via la visionneuse système.
+
+Conception (décision v0.5) : tout est historisé par les actions existantes — un **type** de composant est un conteneur (champ `nature` = `typeComposant`, masqué des plateaux) ; une **instance** est un conteneur typé (champs `typeComposant`, `rotation`) ; les broches sont des champs `broche.E*` / `broche.S*`. Voir `spec-journal.md` §6.1.
+
 ## 5. Import et intégration de données
 
 - **Import externe** : capacité à intégrer des fichiers produits par d'autres outils (formats à préciser plus tard : maillages, images, tableaux...).

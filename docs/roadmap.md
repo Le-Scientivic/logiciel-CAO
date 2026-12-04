@@ -17,11 +17,12 @@
 | 1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
 | 2 | Coquille applicative : page d'accueil des modes, tableau blanc | **Terminée** (interface à valider à la main) |
 | 3 | Éditeur diagramme A0 (avec variantes) | **Terminée** (interface à valider à la main) |
-| 4 | Éditeur schéma cinématique (avec variantes) | À venir |
+| 4 | Mode Électronique : éditeur de schéma électronique (composants, rotation, fiches PDF) | **Terminée** (interface à valider à la main) |
 | 5 | Synchronisation type git (push/pull + fusion assistée) | À venir |
-| 6 | Visualiseur 3D : schéma cinématique 3D, joints réalisés en 3D | À venir |
+| 6 | Visualiseur 3D : schéma cinématique 3D, joints réalisés en 3D | À venir (mode Modélisation 3D) |
 | 7 | Import externe + intégration de résultats de simulation | À venir |
 | 8 | Manipulation directe d'objets 3D (cahier des charges à compléter) | À venir |
+| + | Mode mécanique : éditeur de schéma cinématique (cœur déjà prêt : `creerJoint`, `relierJoints`, `fixerDistance`, `creerTrait`, `creerPoint`, `definirRealisation`) | À reprendre |
 | + | Autres modes (programmation, ...) | Non planifié |
 
 ---
@@ -84,12 +85,27 @@ Objectif : l'analyse fonctionnelle descendante complète.
 - [x] Dérouler l'exemple canonique : décomposer un système en 3 niveaux d'A0 avec plusieurs bulles reliées, une variante alternative — testé au niveau `Editeur` (`app/cao-desktop/tests/editeur_a0.rs`) ; l'interface elle-même est à valider à la main (`cargo run -p cao-desktop`).
 - [x] Fermer/rouvrir : tout est restitué depuis le journal (cycle couvert par `app/cao-desktop/tests/projet.rs`).
 
-## Phase 4 — Éditeur de schéma cinématique
+## Phase 4 — Mode Électronique : éditeur de schéma électronique
 
-Objectif : la conception cinématique 2D/3D, imbriquée dans l'A0.
+Objectif : la conception électronique, imbriquée dans l'A0. Le mode Électronique est actif sur la page d'accueil ; il commence par la même analyse A0. L'éditeur cinématique (initialement prévu ici) est reporté au mode mécanique — le cœur des actions est déjà prêt et testé.
+
+- [x] Depuis le bouton `+` de l'élément réalisateur : création d'un **schéma électronique** (cdc §4.6). Nature portée par le champ `nature` = `schemaElectronique` (spec-journal §6.1).
+- [x] **Barre de sélection de composant** (barre d'outils du schéma) : liste des types du projet, pose par bouton ou double-clic sur le fond.
+- [x] **Création de composant** si absent du catalogue (panneau « Composants ») : nom, nombre d'entrées, nombre de sorties, fiche technique PDF facultative (fichier référencé, pas dupliqué).
+- [x] **Broches** : entrées et sorties particulières par type (`E1…En` / `S1…Sm`), pastilles et libellés sur le schéma.
+- [x] **Rotation** par quarts de tour (bouton inspecteur ou touche R) : le texte reste horizontal, seules les broches tournent.
+- [x] **Fiche technique** visualisée sur le côté (inspecteur) quand le composant est sélectionné ; ouverture via la visionneuse système (le rendu intégré attend une bibliothèque PDF — question ouverte, cdc §4.6).
+- Conception : types et instances sont des conteneurs typés par champs (`nature`, `typeComposant`, `rotation`, `fiche`, `broche.*`) — zéro action nouvelle dans le journal (décision v0.5).
+
+**Critères d'acceptation** (atteints)
+- [x] Créer un composant absent du catalogue, le poser, le tourner (broches, texte horizontal), lier et consulter sa fiche — testé au niveau `Editeur` (`app/cao-desktop/tests/editeur_electronique.rs`).
+- [x] Fermer/rouvrir : catalogue, composants, rotation et fiches restitués depuis le journal.
+
+## Mode mécanique — Éditeur de schéma cinématique (reporté)
+
+Objectif : la conception cinématique 2D/3D, imbriquée dans l'A0. Une première itération a été réalisée puis retirée (décision utilisateur : priorité au mode Électronique) ; le cœur des actions (`creerJoint`, `relierJoints`, `fixerDistance`, `creerTrait`, `creerPoint`, `definirRealisation`, catalogue des 8 joints — spec-journal §6.4) est en place, rejoué et fusionné : l'éditeur UI est le seul travail restant.
 
 - [ ] Depuis le bouton `+` de l'élément réalisateur : création d'un schéma cinématique.
-- [ ] Catalogue de joints standards (pivot, glissière, ponctuelle, appui plan, rotule, encastrement, hélicoïdale, pivot glissant) — à figer dans `docs/spec-journal.md`.
 - [ ] Création et liaison de joints ; **notion de distance** (échelle métrique du schéma).
 - [ ] Imbrication : clic sur un joint = entrer dedans ; joint vide → choix « sous-schéma cinématique » ou « représentation 3D » (la représentation 3D est un objet réservé, rempli en phase 6).
 - [ ] Traits = pièces à interfacer ; points entre les traits pour réaliser la liaison.

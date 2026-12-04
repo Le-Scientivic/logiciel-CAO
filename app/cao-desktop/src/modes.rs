@@ -25,6 +25,12 @@ pub const MODES: &[Mode] = &[
         actif: true,
     },
     Mode {
+        identifiant: "electronique",
+        titre: "Électronique",
+        description: "Analyse fonctionnelle A0 puis schéma électronique : catalogue de composants, entrées/sorties, fiches techniques.",
+        actif: true,
+    },
+    Mode {
         identifiant: "programmation",
         titre: "Programmation",
         description: "Conception dirigée par le code, sur le même socle d'historique.",

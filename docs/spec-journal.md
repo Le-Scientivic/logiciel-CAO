@@ -98,7 +98,9 @@ Chaque entrée porte obligatoirement :
 
 Types d'objets v1 (`"typeObjet"`) : `conteneur` (tableau blanc / projet), `bulleA0`, `fleche`, `variante`, `joint`, `trait`, `point`, `representation3d`.
 
-Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnergie`, `contrainteConfiguration`, `contrainteReglage`, `contrainteExploitation`, `elementRealisateur`, `titre`.
+Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnergie`, `contrainteConfiguration`, `contrainteReglage`, `contrainteExploitation`, `elementRealisateur`, `titre`, `nature`, `typeComposant`, `rotation`, `fiche`, et les broches `broche.E*` / `broche.S*` (`entree` / `sortie`).
+
+Champ `nature` (décision v0.5) : la nature d'un conteneur, qui détermine l'éditeur avec lequel on l'édite — vide/absent = diagramme A0 (défaut) ; `schemaElectronique` = schéma de composants ; `typeComposant` = type du catalogue de composants (masqué des plateaux). Convention d'application historisée comme les autres champs, donc fusionnable et compactable sans règle dédiée. Champs associés au mode Électronique : `typeComposant` (référence du type, sur une instance), `rotation` (degrés : 0/90/180/270, sur une instance), `fiche` (chemin du PDF lié, sur un type ; le fichier est référencé, pas dupliqué).
 
 ### 6.2 Diagramme A0
 

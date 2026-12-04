@@ -38,6 +38,18 @@ pub enum CorpsElement {
         /// un bouton, un clic y entre.
         reference_realisateur: Option<Ref>,
     },
+    /// Composant électronique : le nom du type reste horizontal, seules
+    /// les broches tournent avec la rotation (cdc §4.6).
+    Composant {
+        /// Nom du type de composant (affiché horizontal).
+        nom_type: String,
+        /// Rotation en degrés : 0, 90, 180 ou 270 (sens horaire).
+        rotation: u32,
+        /// Noms des entrées, de haut en bas avant rotation.
+        entrees: Vec<String>,
+        /// Noms des sorties, de haut en bas avant rotation.
+        sorties: Vec<String>,
+    },
 }
 
 impl CorpsElement {
@@ -46,6 +58,12 @@ impl CorpsElement {
         match self {
             Self::Carte { .. } => Vec2::new(180.0, 64.0),
             Self::BulleA0 { .. } => Vec2::new(240.0, 150.0),
+            Self::Composant {
+                entrees, sorties, ..
+            } => {
+                let broches = entrees.len().max(sorties.len()).max(1);
+                Vec2::new(140.0, 60.0 + 16.0 * broches as f32)
+            }
         }
     }
 }
@@ -514,6 +532,100 @@ impl TableauBlanc {
                     }
                 }
             }
+            CorpsElement::Composant {
+                nom_type,
+                rotation,
+                entrees,
+                sorties,
+            } => {
+                let taille = corps.taille() * self.zoom;
+                let rect = Rect::from_center_size(centre, taille);
+                self.dessiner_cadre(peintre, rect, selectionne);
+                if self.zoom >= 0.35 {
+                    // Le nom reste horizontal quelle que soit la
+                    // rotation (cdc §4.6).
+                    peintre.text(
+                        centre,
+                        egui::Align2::CENTER_CENTER,
+                        nom_type,
+                        FontId::proportional(14.0 * self.zoom),
+                        Color32::from_rgb(235, 238, 245),
+                    );
+                }
+                // Broches : entrées à gauche, sorties à droite avant
+                // rotation ; seules elles tournent.
+                let n_entrees = entrees.len().max(1);
+                for (index, nom) in entrees.iter().enumerate() {
+                    let y = (index + 1) as f32 / (n_entrees + 1) as f32;
+                    self.dessiner_broche(
+                        peintre,
+                        rect,
+                        Broche {
+                            nom,
+                            entree: true,
+                            x_rel: 0.0,
+                            y_rel: y,
+                            rotation: *rotation,
+                        },
+                    );
+                }
+                let n_sorties = sorties.len().max(1);
+                for (index, nom) in sorties.iter().enumerate() {
+                    let y = (index + 1) as f32 / (n_sorties + 1) as f32;
+                    self.dessiner_broche(
+                        peintre,
+                        rect,
+                        Broche {
+                            nom,
+                            entree: false,
+                            x_rel: 1.0,
+                            y_rel: y,
+                            rotation: *rotation,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Dessine une broche (pastille + libellé) sur le bord du
+    /// composant, à sa position tournée.
+    fn dessiner_broche(&self, peintre: &egui::Painter, rect: Rect, broche: Broche<'_>) {
+        let Broche {
+            nom,
+            entree,
+            x_rel,
+            y_rel,
+            rotation,
+        } = broche;
+        let (x, y) = broche_tournee(x_rel, y_rel, rotation);
+        let pos = Pos2::new(
+            rect.left() + x * rect.width(),
+            rect.top() + y * rect.height(),
+        );
+        // Normale extérieure de départ : vers l'extérieur du bord.
+        let normale = quart_de_tours(
+            if entree {
+                Vec2::new(-1.0, 0.0)
+            } else {
+                Vec2::new(1.0, 0.0)
+            },
+            rotation,
+        );
+        let couleur = if entree {
+            Color32::from_rgb(126, 178, 255)
+        } else {
+            Color32::from_rgb(255, 170, 90)
+        };
+        peintre.circle_filled(pos, 4.5 * self.zoom, couleur);
+        if self.zoom >= 0.6 {
+            peintre.text(
+                pos + normale * 14.0 * self.zoom,
+                egui::Align2::CENTER_CENTER,
+                nom,
+                FontId::proportional(9.0 * self.zoom),
+                couleur,
+            );
         }
     }
 
@@ -710,4 +822,36 @@ fn couleur_flux(type_flux: &str) -> Color32 {
     ];
     let somme: u32 = type_flux.bytes().map(u32::from).sum();
     PALETTE[(somme % PALETTE.len() as u32) as usize]
+}
+
+/// Fait tourner un vecteur d'un nombre de quarts de tour (sens
+/// horaire à l'écran).
+fn quart_de_tours(vecteur: Vec2, rotation: u32) -> Vec2 {
+    let mut vecteur = vecteur;
+    for _ in 0..(rotation / 90) % 4 {
+        vecteur = Vec2::new(-vecteur.y, vecteur.x);
+    }
+    vecteur
+}
+
+/// Une broche à dessiner sur un composant.
+struct Broche<'a> {
+    /// Libellé (ex. `E1`).
+    nom: &'a str,
+    /// Entrée (bleue) ou sortie (orange).
+    entree: bool,
+    /// Position sur le bord gauche (entrée) ou droit (sortie), en
+    /// coordonnées relatives 0..1 avant rotation.
+    x_rel: f32,
+    y_rel: f32,
+    /// Rotation du composant en degrés.
+    rotation: u32,
+}
+
+/// Position d'une broche (coordonnées relatives 0..1 sur le rectangle
+/// du composant) après rotation autour du centre. Le texte, lui, ne
+/// tourne pas (cdc §4.6).
+pub fn broche_tournee(x: f32, y: f32, rotation: u32) -> (f32, f32) {
+    let vecteur = quart_de_tours(Vec2::new(x - 0.5, y - 0.5), rotation);
+    (vecteur.x + 0.5, vecteur.y + 0.5)
 }

@@ -25,7 +25,7 @@ Linux requis : Wayland ou X11 (dialogues via le portail XDG, présent sur les bu
 
 ## État du projet
 
-Phases 0 à 3 de la feuille de route terminées : format du journal d'actions (`fmlog`) spécifié et implémenté, moteur d'historique complet dans `cao-history` (rejeu, transactions, fusion, compaction), application desktop egui avec page d'accueil des modes, gestion de projet, tableau blanc, inspecteur et panneau journal — et **éditeur de diagramme A0** : bulles avec contraintes/action/élément réalisateur, flèches typées reliables, navigation par niveaux (double-clic pour entrer, clic pour sélectionner), variantes avec compteur et suppression historisée. Prochaine étape : phase 4, l'éditeur de schéma cinématique.
+Phases 0 à 4 de la feuille de route terminées : format du journal d'actions (`fmlog`) spécifié et implémenté, moteur d'historique complet dans `cao-history` (rejeu, transactions, fusion, compaction), application desktop egui avec page d'accueil des modes, gestion de projet, tableau blanc, inspecteur et panneau journal ; **éditeur de diagramme A0** (bulles, contraintes, action, élément réalisateur en bouton, flèches typées reliables, navigation par niveaux, variantes) et **mode Électronique** : schéma électronique avec barre de sélection de composants, catalogue créable (nom, broches entrées/sorties, fiche technique PDF liée), rotation des broches le texte restant horizontal. Prochaine étape : phase 5, la synchronisation multi-machine type git (push/pull + fusion assistée) — ou la reprise du mode mécanique (schéma cinématique, cœur déjà prêt).
 
 ## Licence
 

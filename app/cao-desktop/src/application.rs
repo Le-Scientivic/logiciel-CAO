@@ -57,6 +57,22 @@ enum Ecran {
     Editeur(Box<Editeur>),
 }
 
+/// La nature du plateau courant : elle détermine l'éditeur affiché
+/// (bulles A0, composants électroniques...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nature {
+    /// Diagramme A0 (défaut : racine, bulles, objets de CAO).
+    A0,
+    /// Schéma électronique : des composants à broches.
+    SchemaElectronique,
+    /// Catalogue des types de composants (masqué des plateaux).
+    TypeComposant,
+}
+
+/// Préfixe des champs broche d'un type de composant
+/// (`broche.E1` = `entree`, `broche.S1` = `sortie`).
+const PREFIXE_BROCHE: &str = "broche.";
+
 /// Éditeur d'un projet dans un mode donné.
 pub struct Editeur {
     projet: Projet,
@@ -71,6 +87,13 @@ pub struct Editeur {
     connexion_source: Option<Ref>,
     /// Type de flux de la prochaine flèche.
     type_flux: String,
+    /// Type de composant choisi dans la barre de sélection (cdc §4.6).
+    type_choisi: Option<Ref>,
+    /// Tampons du formulaire « nouveau type de composant ».
+    tampon_type_nom: String,
+    tampon_type_entrees: String,
+    tampon_type_sorties: String,
+    tampon_type_fiche: String,
     /// Tampon du champ nom de la sélection.
     tampon_nom: String,
     /// Tampons des champs A0 de la sélection.
@@ -96,6 +119,11 @@ impl Editeur {
             outil_connexion: false,
             connexion_source: None,
             type_flux: "energie".to_string(),
+            type_choisi: None,
+            tampon_type_nom: String::new(),
+            tampon_type_entrees: "2".to_string(),
+            tampon_type_sorties: "1".to_string(),
+            tampon_type_fiche: String::new(),
             tampon_nom: String::new(),
             tampons: BTreeMap::new(),
             tampon_titre: String::new(),
@@ -113,6 +141,11 @@ impl Editeur {
     /// Le projet édité (lecture seule).
     pub fn projet(&self) -> &Projet {
         &self.projet
+    }
+
+    /// Enregistre le projet sur disque.
+    pub fn enregistrer(&mut self) -> Result<(), ErreurProjet> {
+        self.projet.enregistrer()
     }
 
     /// Le conteneur visité (bulle dans laquelle on est entré, ou racine).
@@ -158,17 +191,39 @@ impl Editeur {
             .collect()
     }
 
-    /// Les éléments du plateau courant (bulles et objets).
+    /// La nature du plateau courant (champ `nature` du conteneur).
+    pub fn nature(&self) -> Nature {
+        let conteneur = self.conteneur_courant();
+        match self.champ_de(&conteneur, "nature").as_str() {
+            "schemaElectronique" => Nature::SchemaElectronique,
+            "typeComposant" => Nature::TypeComposant,
+            _ => Nature::A0,
+        }
+    }
+
+    /// Les éléments du plateau courant, selon sa nature.
     pub fn elements(&self) -> Vec<ElementAffiche> {
+        match self.nature() {
+            Nature::A0 => self.elements_a0(),
+            Nature::SchemaElectronique => self.elements_electronique(),
+            Nature::TypeComposant => Vec::new(),
+        }
+    }
+
+    /// Les éléments d'un plateau A0 (bulles et objets).
+    fn elements_a0(&self) -> Vec<ElementAffiche> {
         let plateau = self.plateau();
         self.projet
             .enfants_vivants(&plateau)
             .into_iter()
             .filter(|reference| {
-                // L'élément réalisateur du plateau vit dans sa bulle mais
-                // n'en est pas la décomposition : il est masqué (la bulle
-                // le présente comme un bouton).
+                // L'élément réalisateur du plateau vit dans sa bulle
+                // mais n'en est pas la décomposition : il est masqué
+                // (la bulle le présente comme un bouton).
+                // Les types du catalogue de composants sont masqués
+                // de la même façon.
                 self.realisateur_de(&plateau).as_ref() != Some(reference)
+                    && self.champ_de(reference, "nature") != "typeComposant"
                     && self
                         .projet
                         .modele
@@ -219,6 +274,39 @@ impl Editeur {
                     corps,
                     reference,
                 }
+            })
+            .collect()
+    }
+
+    /// Les composants d'un plateau « schéma électronique ».
+    fn elements_electronique(&self) -> Vec<ElementAffiche> {
+        let plateau = self.plateau();
+        self.projet
+            .enfants_vivants(&plateau)
+            .into_iter()
+            .filter_map(|reference| {
+                // Un composant est un conteneur typé par un type du
+                // catalogue (champ `typeComposant`).
+                let type_composant =
+                    Ref::depuis_chaine(self.champ_de(&reference, "typeComposant").trim());
+                let nom_type = self.nom_de(&type_composant)?;
+                let (entrees, sorties) = self.broches_de(&type_composant);
+                Some(ElementAffiche {
+                    position: self
+                        .projet
+                        .modele
+                        .positions
+                        .get(&reference)
+                        .copied()
+                        .unwrap_or((0.0, 0.0)),
+                    corps: CorpsElement::Composant {
+                        nom_type,
+                        rotation: self.rotation_de(&reference),
+                        entrees,
+                        sorties,
+                    },
+                    reference,
+                })
             })
             .collect()
     }
@@ -313,19 +401,42 @@ impl Editeur {
                 }
                 self.appliquer(transaction, message);
             }
-            EvenementTableau::Creation { position } => {
-                let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-                let Ok(reference) = transaction.creer_objet(&self.plateau(), TypeObjet::BulleA0)
-                else {
-                    signaler(message, "création impossible", true);
-                    return;
-                };
-                let _ = transaction.renommer_objet(&reference, "Nouvelle bulle");
-                let _ = transaction.deplacer_objet(&reference, position.0, position.1);
-                self.appliquer(transaction, message);
-                self.tampon_nom = "Nouvelle bulle".to_string();
-                self.selection = Some(reference);
-            }
+            EvenementTableau::Creation { position } => match self.nature() {
+                Nature::SchemaElectronique => {
+                    // Pose du composant choisi dans la barre de
+                    // sélection (cdc §4.6).
+                    match self.type_choisi.clone() {
+                        Some(type_composant) => {
+                            self.poser_composant(
+                                &type_composant,
+                                position.0,
+                                position.1,
+                                auteur,
+                                message,
+                            );
+                        }
+                        None => signaler(
+                            message,
+                            "Choisissez d'abord un composant dans la barre de sélection.",
+                            true,
+                        ),
+                    }
+                }
+                _ => {
+                    let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+                    let Ok(reference) =
+                        transaction.creer_objet(&self.plateau(), TypeObjet::BulleA0)
+                    else {
+                        signaler(message, "création impossible", true);
+                        return;
+                    };
+                    let _ = transaction.renommer_objet(&reference, "Nouvelle bulle");
+                    let _ = transaction.deplacer_objet(&reference, position.0, position.1);
+                    self.appliquer(transaction, message);
+                    self.tampon_nom = "Nouvelle bulle".to_string();
+                    self.selection = Some(reference);
+                }
+            },
             EvenementTableau::Ouverture(reference) => self.entrer(&reference, message),
         }
     }
@@ -409,6 +520,193 @@ impl Editeur {
     ) {
         let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
         if let Err(erreur) = transaction.relier_fleches(a, b) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+    }
+
+    /// Le type de composant choisi pour le prochain placement
+    /// (barre de sélection, cdc §4.6).
+    pub fn definir_type_choisi(&mut self, type_composant: Option<Ref>) {
+        self.type_choisi = type_composant;
+    }
+
+    /// Le type de composant choisi.
+    pub fn type_choisi(&self) -> Option<&Ref> {
+        self.type_choisi.as_ref()
+    }
+
+    /// Le catalogue : les types de composants du projet (enfants de
+    /// la racine, champ `nature` = `typeComposant`).
+    pub fn types_composant(&self) -> Vec<Ref> {
+        self.projet
+            .enfants_vivants(&self.projet.racine)
+            .into_iter()
+            .filter(|reference| self.champ_de(reference, "nature") == "typeComposant")
+            .collect()
+    }
+
+    /// Le nom d'un type de composant.
+    pub fn nom_du_type(&self, type_composant: &Ref) -> Option<String> {
+        self.nom_de(type_composant)
+    }
+
+    /// Les broches (entrées, sorties) d'un type de composant, triées
+    /// par nom (E1, E2… puis S1, S2…).
+    pub fn broches_de(&self, type_composant: &Ref) -> (Vec<String>, Vec<String>) {
+        let mut entrees = Vec::new();
+        let mut sorties = Vec::new();
+        let Some(champs) = self.projet.modele.champs.get(type_composant) else {
+            return (entrees, sorties);
+        };
+        for (champ, valeur) in champs {
+            let Some(nom) = champ.strip_prefix(PREFIXE_BROCHE) else {
+                continue;
+            };
+            match valeur.as_str() {
+                "entree" => entrees.push(nom.to_string()),
+                "sortie" => sorties.push(nom.to_string()),
+                _ => {}
+            }
+        }
+        (entrees, sorties)
+    }
+
+    /// La fiche technique (PDF) liée à un type de composant, le cas
+    /// échéant.
+    pub fn fiche_de_type(&self, type_composant: &Ref) -> Option<String> {
+        let fiche = self.champ_de(type_composant, "fiche");
+        (!fiche.trim().is_empty()).then_some(fiche)
+    }
+
+    /// Lie une fiche technique (PDF) à un type de composant.
+    pub fn lier_fiche(
+        &mut self,
+        type_composant: &Ref,
+        chemin: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_champ(type_composant, "fiche", chemin) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+    }
+
+    /// Crée un type de composant dans le catalogue : nom, nombre
+    /// d'entrées et de sorties, fiche technique facultative (cdc
+    /// §4.6). Le type créé est sélectionné pour le placement.
+    pub fn creer_type_composant(
+        &mut self,
+        nom: &str,
+        nb_entrees: usize,
+        nb_sorties: usize,
+        fiche: Option<&str>,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let nom = nom.trim().to_string();
+        if nom.is_empty() {
+            signaler(message, "Le nom du composant est vide.", true);
+            return;
+        }
+        if self
+            .types_composant()
+            .iter()
+            .any(|existant| self.nom_de(existant).as_deref() == Some(&nom))
+        {
+            signaler(
+                message,
+                format!("Le composant « {nom} » existe déjà."),
+                true,
+            );
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        let Ok(type_composant) = transaction.creer_objet(&self.projet.racine, TypeObjet::Conteneur)
+        else {
+            signaler(message, "création de type impossible", true);
+            return;
+        };
+        let _ = transaction.renommer_objet(&type_composant, &nom);
+        let _ = transaction.definir_champ(&type_composant, "nature", "typeComposant");
+        for index in 1..=nb_entrees {
+            let _ = transaction.definir_champ(
+                &type_composant,
+                &format!("{PREFIXE_BROCHE}E{index}"),
+                "entree",
+            );
+        }
+        for index in 1..=nb_sorties {
+            let _ = transaction.definir_champ(
+                &type_composant,
+                &format!("{PREFIXE_BROCHE}S{index}"),
+                "sortie",
+            );
+        }
+        if let Some(fiche) = fiche {
+            let _ = transaction.definir_champ(&type_composant, "fiche", fiche);
+        }
+        self.appliquer(transaction, message);
+        self.type_choisi = Some(type_composant.clone());
+        self.selection = Some(type_composant);
+        signaler(message, format!("Composant « {nom} » créé."), false);
+    }
+
+    /// Le type d'une instance de composant (champ `typeComposant`).
+    pub fn type_du_composant(&self, composant: &Ref) -> Option<Ref> {
+        let champ = self.champ_de(composant, "typeComposant");
+        (!champ.trim().is_empty()).then(|| Ref::depuis_chaine(champ.trim()))
+    }
+
+    /// La rotation d'un composant, en degrés (0, 90, 180, 270).
+    fn rotation_de(&self, composant: &Ref) -> u32 {
+        self.champ_de(composant, "rotation")
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|rotation| rotation % 90 == 0)
+            .unwrap_or(0)
+    }
+
+    /// Pose une instance du type de composant à la position donnée.
+    pub fn poser_composant(
+        &mut self,
+        type_composant: &Ref,
+        x: f64,
+        y: f64,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        let Ok(composant) = transaction.creer_objet(&self.plateau(), TypeObjet::Conteneur) else {
+            signaler(message, "pose de composant impossible", true);
+            return;
+        };
+        let _ = transaction.definir_champ(&composant, "typeComposant", &type_composant.to_string());
+        let _ = transaction.definir_champ(&composant, "rotation", "0");
+        let _ = transaction.deplacer_objet(&composant, x, y);
+        self.appliquer(transaction, message);
+        self.selection = Some(composant);
+    }
+
+    /// Tourne le composant sélectionné d'un quart de tour (sens
+    /// horaire) ; le texte reste horizontal, seules les broches
+    /// tournent (cdc §4.6).
+    pub fn tourner_selection(&mut self, auteur: &str, message: &mut Option<Message>) {
+        let Some(reference) = self.selection.clone() else {
+            return;
+        };
+        if self.champ_de(&reference, "typeComposant").trim().is_empty() {
+            signaler(message, "Sélectionnez un composant à tourner.", true);
+            return;
+        }
+        let rotation = format!("{}", (self.rotation_de(&reference) + 90) % 360);
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_champ(&reference, "rotation", &rotation) {
             signaler(message, erreur.to_string(), true);
             return;
         }
@@ -521,22 +819,36 @@ impl Editeur {
     /// Crée l'objet de CAO réalisant la sélection (bouton « + », cdc
     /// §4.2) et l'enregistre dans le champ `elementRealisateur`.
     pub fn creer_objet_cao(&mut self, auteur: &str, message: &mut Option<Message>) {
+        self.creer_realisateur("objetCAO", auteur, message);
+    }
+
+    /// Crée l'élément réalisateur typé de la bulle sélectionnée :
+    /// `"objetCAO"` ou `"schemaElectronique"` (cdc §4.2 et §4.6).
+    pub fn creer_realisateur(&mut self, nature: &str, auteur: &str, message: &mut Option<Message>) {
         let Some(bulle) = self.selection.clone() else {
             return;
         };
         let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        // L'objet vit dans la bulle ; il est masqué du plateau de
-        // décomposition et présenté comme bouton en bas de la bulle.
+        // Le réalisateur vit dans la bulle ; il est masqué du plateau
+        // de décomposition et présenté comme bouton en bas de la bulle.
         let Ok(objet) = transaction.creer_objet(&bulle, TypeObjet::Conteneur) else {
             signaler(message, "création impossible", true);
             return;
         };
-        let _ = transaction.renommer_objet(&objet, "Objet de CAO");
+        match nature {
+            "schemaElectronique" => {
+                let _ = transaction.renommer_objet(&objet, "Schéma électronique");
+                let _ = transaction.definir_champ(&objet, "nature", "schemaElectronique");
+            }
+            _ => {
+                let _ = transaction.renommer_objet(&objet, "Objet de CAO");
+            }
+        }
         let _ = transaction.definir_champ(&bulle, "elementRealisateur", &objet.to_string());
         self.appliquer(transaction, message);
         signaler(
             message,
-            "Objet de CAO créé : cliquez son bouton en bas de la bulle.",
+            "Élément créé : cliquez son bouton en bas de la bulle.",
             false,
         );
     }
@@ -811,6 +1123,17 @@ fn afficher_editeur(
         editeur.outil_connexion = false;
         editeur.connexion_source = None;
     }
+    // R : tourner le composant sélectionné (cdc §4.6).
+    if ui.input(|i| i.key_pressed(egui::Key::R))
+        && editeur.selection.as_ref().is_some_and(|reference| {
+            !editeur
+                .champ_de(reference, "typeComposant")
+                .trim()
+                .is_empty()
+        })
+    {
+        editeur.tourner_selection(auteur, message);
+    }
 
     egui::Panel::top("barre").show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -857,6 +1180,9 @@ fn afficher_editeur(
         .default_size(320.0)
         .show(ui, |ui| {
             afficher_inspecteur(ui, editeur, auteur, message);
+            if editeur.mode.identifiant == "electronique" {
+                afficher_catalogue(ui, editeur, auteur, message);
+            }
             ui.separator();
             if editeur.journal_visible {
                 afficher_journal(ui, editeur);
@@ -964,28 +1290,81 @@ fn afficher_barre_outils(
     message: &mut Option<Message>,
 ) {
     ui.horizontal(|ui| {
-        if ui.button("+ Ajouter une bulle").clicked() {
-            let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
-            let position = decale_new(index);
-            editeur.traiter_evenement(EvenementTableau::Creation { position }, auteur, message);
-        }
-        let libelle_connexion = if editeur.connexion_source.is_some() {
-            "Connecter : cliquez la cible (Échap pour annuler)"
-        } else {
-            "Connecter des bulles"
-        };
-        if ui
-            .selectable_label(editeur.outil_connexion, libelle_connexion)
-            .clicked()
-        {
-            editeur.outil_connexion = !editeur.outil_connexion;
-            editeur.connexion_source = None;
-        }
-        if editeur.outil_connexion {
-            ui.label("type de flux :");
-            egui::TextEdit::singleline(&mut editeur.type_flux)
-                .desired_width(90.0)
-                .show(ui);
+        match editeur.nature() {
+            Nature::SchemaElectronique => {
+                // Barre de sélection de composant (cdc §4.6).
+                ui.label("Composant :");
+                let types = editeur.types_composant();
+                let libelle_choisi = editeur
+                    .type_choisi
+                    .as_ref()
+                    .and_then(|type_composant| editeur.nom_du_type(type_composant))
+                    .unwrap_or_else(|| "— choisir —".to_string());
+                egui::ComboBox::from_id_salt("type_composant")
+                    .selected_text(libelle_choisi)
+                    .show_ui(ui, |ui| {
+                        for type_composant in &types {
+                            let nom = editeur
+                                .nom_du_type(type_composant)
+                                .unwrap_or_else(|| "(sans nom)".to_string());
+                            if ui
+                                .selectable_label(
+                                    editeur.type_choisi.as_ref() == Some(type_composant),
+                                    &nom,
+                                )
+                                .clicked()
+                            {
+                                editeur.definir_type_choisi(Some(type_composant.clone()));
+                            }
+                        }
+                        if types.is_empty() {
+                            ui.small("(créez un composant dans le panneau de droite)");
+                        }
+                    });
+                if let Some(type_composant) = editeur.type_choisi.clone() {
+                    if ui.button("+ Poser").clicked() {
+                        let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
+                        let position = decale_new(index);
+                        editeur.poser_composant(
+                            &type_composant,
+                            position.0,
+                            position.1,
+                            auteur,
+                            message,
+                        );
+                    }
+                }
+                ui.small("double-clic sur le fond : poser le composant choisi");
+            }
+            _ => {
+                if ui.button("+ Ajouter une bulle").clicked() {
+                    let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
+                    let position = decale_new(index);
+                    editeur.traiter_evenement(
+                        EvenementTableau::Creation { position },
+                        auteur,
+                        message,
+                    );
+                }
+                let libelle_connexion = if editeur.connexion_source.is_some() {
+                    "Connecter : cliquez la cible (Échap pour annuler)"
+                } else {
+                    "Connecter des bulles"
+                };
+                if ui
+                    .selectable_label(editeur.outil_connexion, libelle_connexion)
+                    .clicked()
+                {
+                    editeur.outil_connexion = !editeur.outil_connexion;
+                    editeur.connexion_source = None;
+                }
+                if editeur.outil_connexion {
+                    ui.label("type de flux :");
+                    egui::TextEdit::singleline(&mut editeur.type_flux)
+                        .desired_width(90.0)
+                        .show(ui);
+                }
+            }
         }
         ui.separator();
         ui.label(format!("Zoom : {:.0} %", editeur.tableau.zoom() * 100.0));
@@ -993,7 +1372,12 @@ fn afficher_barre_outils(
             editeur.tableau.recadrer();
         }
         ui.separator();
-        ui.small("Clic : sélectionner — double-clic : entrer (fond : créer) — glisser : déplacer");
+        ui.small(match editeur.nature() {
+            Nature::SchemaElectronique => {
+                "Clic : sélectionner — R : tourner (broches) — glisser : déplacer"
+            }
+            _ => "Clic : sélectionner — double-clic : entrer (fond : créer) — glisser : déplacer",
+        });
     });
 }
 
@@ -1069,11 +1453,18 @@ fn afficher_inspecteur(
             .cloned()
             .unwrap_or_default();
         if realisateur.trim().is_empty() {
-            if ui.button("+ Créer un objet de CAO").clicked() {
-                editeur.creer_objet_cao(auteur, message);
-                editeur.sync_tampons(&reference);
-            }
-            ui.small("(Le bouton + offrira d'autres types plus tard : schéma cinématique…)");
+            ui.horizontal(|ui| {
+                if ui.button("+ Objet de CAO").clicked() {
+                    editeur.creer_objet_cao(auteur, message);
+                    editeur.sync_tampons(&reference);
+                }
+                if editeur.mode.identifiant == "electronique"
+                    && ui.button("+ Schéma électronique").clicked()
+                {
+                    editeur.creer_realisateur("schemaElectronique", auteur, message);
+                    editeur.sync_tampons(&reference);
+                }
+            });
         } else {
             ui.monospace(&realisateur);
             ui.horizontal(|ui| {
@@ -1088,9 +1479,181 @@ fn afficher_inspecteur(
         }
     }
 
+    // Composant électronique (cdc §4.6).
+    if !editeur
+        .champ_de(&reference, "typeComposant")
+        .trim()
+        .is_empty()
+    {
+        afficher_inspecteur_composant(ui, editeur, &reference, auteur, message);
+    }
+
     ui.add_space(8.0);
     if ui.button("Supprimer l'élément").clicked() {
         editeur.supprimer_selection(auteur, message);
+    }
+}
+
+/// Inspecteur d'un composant : type, broches, rotation et fiche
+/// technique (cdc §4.6).
+fn afficher_inspecteur_composant(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    reference: &Ref,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    let Some(type_composant) = editeur.type_du_composant(reference) else {
+        return;
+    };
+    ui.add_space(8.0);
+    ui.separator();
+    ui.heading("Composant");
+    let nom = editeur
+        .nom_du_type(&type_composant)
+        .unwrap_or_else(|| "(sans nom)".to_string());
+    ui.label(format!("Type : {nom}"));
+    let (entrees, sorties) = editeur.broches_de(&type_composant);
+    ui.label(format!("Entrées : {}", entrees.join(", ")));
+    ui.label(format!("Sorties : {}", sorties.join(", ")));
+    ui.horizontal(|ui| {
+        ui.label(format!("Rotation : {}°", editeur.rotation_de(reference)));
+        if ui.button("Tourner (R)").clicked() {
+            editeur.tourner_selection(auteur, message);
+        }
+    });
+
+    // Fiche technique du type, visualisée sur le côté.
+    ui.separator();
+    ui.label("Fiche technique :");
+    match editeur.fiche_de_type(&type_composant) {
+        Some(fiche) => {
+            ui.monospace(&fiche);
+            if ui.button("Ouvrir la fiche").clicked() {
+                // Visionneuse système ; l'affichage intégré attend une
+                // bibliothèque de rendu PDF (question ouverte, cdc §4.6).
+                let _ = std::process::Command::new("xdg-open").arg(&fiche).spawn();
+            }
+        }
+        None => {
+            ui.small("(aucune fiche liée à ce type de composant)");
+        }
+    }
+    if ui.button("Lier une fiche (PDF)…").clicked() {
+        if let Some(chemin) = rfd::FileDialog::new()
+            .set_title("Fiche technique du composant")
+            .add_filter("Fiche PDF", &["pdf"])
+            .pick_file()
+        {
+            editeur.lier_fiche(
+                &type_composant,
+                &chemin.display().to_string(),
+                auteur,
+                message,
+            );
+        }
+    }
+}
+
+/// Catalogue des composants (panneau de droite, mode Électronique) :
+/// liste des types et formulaire de création (cdc §4.6).
+fn afficher_catalogue(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    ui.add_space(8.0);
+    ui.separator();
+    ui.heading("Composants");
+    let types = editeur.types_composant();
+    for type_composant in &types {
+        let nom = editeur
+            .nom_du_type(type_composant)
+            .unwrap_or_else(|| "(sans nom)".to_string());
+        let (entrees, sorties) = editeur.broches_de(type_composant);
+        let fiche = if editeur.fiche_de_type(type_composant).is_some() {
+            " — fiche liée"
+        } else {
+            ""
+        };
+        let libelle = format!("{nom} ({} E, {} S){fiche}", entrees.len(), sorties.len());
+        if ui
+            .selectable_label(
+                editeur.type_choisi.as_ref() == Some(type_composant),
+                libelle,
+            )
+            .clicked()
+        {
+            editeur.definir_type_choisi(Some(type_composant.clone()));
+        }
+    }
+    if types.is_empty() {
+        ui.small("(le catalogue est vide)");
+    }
+
+    // Nouveau type de composant.
+    ui.separator();
+    ui.label("Nouveau composant :");
+    ui.horizontal(|ui| {
+        ui.label("Nom :");
+        egui::TextEdit::singleline(&mut editeur.tampon_type_nom)
+            .hint_text("ex. Amplificateur opérationnel")
+            .show(ui);
+    });
+    ui.horizontal(|ui| {
+        ui.label("Entrées :");
+        egui::TextEdit::singleline(&mut editeur.tampon_type_entrees)
+            .desired_width(40.0)
+            .show(ui);
+        ui.label("Sorties :");
+        egui::TextEdit::singleline(&mut editeur.tampon_type_sorties)
+            .desired_width(40.0)
+            .show(ui);
+    });
+    ui.horizontal(|ui| {
+        ui.label("Fiche (PDF) :");
+        if editeur.tampon_type_fiche.trim().is_empty() {
+            if ui.button("Choisir un fichier…").clicked() {
+                if let Some(chemin) = rfd::FileDialog::new()
+                    .set_title("Fiche technique du composant")
+                    .add_filter("Fiche PDF", &["pdf"])
+                    .pick_file()
+                {
+                    editeur.tampon_type_fiche = chemin.display().to_string();
+                }
+            }
+        } else {
+            ui.monospace(&editeur.tampon_type_fiche);
+            if ui.small_button("Retirer").clicked() {
+                editeur.tampon_type_fiche.clear();
+            }
+        }
+    });
+    if ui.button("Créer le composant").clicked() {
+        let nom = editeur.tampon_type_nom.clone();
+        let entrees = editeur.tampon_type_entrees.trim().parse::<usize>().ok();
+        let sorties = editeur.tampon_type_sorties.trim().parse::<usize>().ok();
+        let fiche = editeur.tampon_type_fiche.trim().to_string();
+        let fiche = (!fiche.is_empty()).then_some(fiche);
+        editeur.creer_type_composant(
+            &nom,
+            entrees.unwrap_or(0),
+            sorties.unwrap_or(0),
+            fiche.as_deref(),
+            auteur,
+            message,
+        );
+        if editeur
+            .type_choisi
+            .as_ref()
+            .and_then(|type_composant| editeur.nom_du_type(type_composant))
+            .as_deref()
+            == Some(nom.trim())
+        {
+            editeur.tampon_type_nom.clear();
+            editeur.tampon_type_fiche.clear();
+        }
     }
 }
 
