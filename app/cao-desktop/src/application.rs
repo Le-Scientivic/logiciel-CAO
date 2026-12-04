@@ -57,32 +57,6 @@ enum Ecran {
     Editeur(Box<Editeur>),
 }
 
-/// Catalogue des joints normalisés (spec-journal §6.4).
-pub const CATALOGUE_JOINTS: [&str; 8] = [
-    "pivot",
-    "glissiere",
-    "ponctuelle",
-    "appuiPlan",
-    "rotule",
-    "encastrement",
-    "pivotGlissant",
-    "helicoidale",
-];
-
-/// La nature du plateau courant : elle détermine l'éditeur affiché
-/// (bulles A0, joints, traits et points...).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Nature {
-    /// Diagramme A0 (défaut : racine, bulles, objets de CAO).
-    A0,
-    /// Schéma cinématique : des joints que l'on relie.
-    SchemaCinematique,
-    /// Sous-schéma : des traits (pièces) et des points de liaison.
-    SousSchema,
-    /// Représentation 3D réservée (visualiseur : phase 6).
-    Representation3d,
-}
-
 /// Éditeur d'un projet dans un mode donné.
 pub struct Editeur {
     projet: Projet,
@@ -91,23 +65,12 @@ pub struct Editeur {
     tableau: TableauBlanc,
     /// Conteneurs dans lesquels on est entré, du parent vers l'enfant.
     pile: Vec<Ref>,
-    /// Outil « connecter » actif (création de flèches ou de liaisons).
+    /// Outil « connecter » actif (création de flèches).
     outil_connexion: bool,
     /// Source en attente de cible pour l'outil « connecter ».
     connexion_source: Option<Ref>,
     /// Type de flux de la prochaine flèche.
     type_flux: String,
-    /// Type de joint de la prochaine création (catalogue §6.4).
-    type_joint: String,
-    /// Outil « tracer un trait » (sous-schéma).
-    outil_trace: bool,
-    /// Outil « point de liaison » (sous-schéma) et les deux traits
-    /// déjà cliqués, en attente du placement.
-    outil_point: bool,
-    point_trait_a: Option<Ref>,
-    point_trait_b: Option<Ref>,
-    /// Tampons des distances (mm) vers les joints liés à la sélection.
-    tampons_distance: BTreeMap<Ref, String>,
     /// Tampon du champ nom de la sélection.
     tampon_nom: String,
     /// Tampons des champs A0 de la sélection.
@@ -133,12 +96,6 @@ impl Editeur {
             outil_connexion: false,
             connexion_source: None,
             type_flux: "energie".to_string(),
-            type_joint: "pivot".to_string(),
-            outil_trace: false,
-            outil_point: false,
-            point_trait_a: None,
-            point_trait_b: None,
-            tampons_distance: BTreeMap::new(),
             tampon_nom: String::new(),
             tampons: BTreeMap::new(),
             tampon_titre: String::new(),
@@ -156,11 +113,6 @@ impl Editeur {
     /// Le projet édité (lecture seule).
     pub fn projet(&self) -> &Projet {
         &self.projet
-    }
-
-    /// Enregistre le projet sur disque.
-    pub fn enregistrer(&mut self) -> Result<(), crate::projet::ErreurProjet> {
-        self.projet.enregistrer()
     }
 
     /// Le conteneur visité (bulle dans laquelle on est entré, ou racine).
@@ -206,29 +158,8 @@ impl Editeur {
             .collect()
     }
 
-    /// La nature du plateau courant (champ `nature` du conteneur).
-    pub fn nature(&self) -> Nature {
-        let conteneur = self.conteneur_courant();
-        match self.champ_de(&conteneur, "nature").as_str() {
-            "schemaCinematique" => Nature::SchemaCinematique,
-            "sousSchema" => Nature::SousSchema,
-            "representation3d" => Nature::Representation3d,
-            _ => Nature::A0,
-        }
-    }
-
-    /// Les éléments du plateau courant, selon sa nature.
+    /// Les éléments du plateau courant (bulles et objets).
     pub fn elements(&self) -> Vec<ElementAffiche> {
-        match self.nature() {
-            Nature::A0 => self.elements_a0(),
-            Nature::SchemaCinematique => self.elements_joints(),
-            Nature::SousSchema => self.elements_sous_schema(),
-            Nature::Representation3d => Vec::new(),
-        }
-    }
-
-    /// Les éléments d'un plateau A0 (bulles et objets).
-    fn elements_a0(&self) -> Vec<ElementAffiche> {
         let plateau = self.plateau();
         self.projet
             .enfants_vivants(&plateau)
@@ -292,102 +223,8 @@ impl Editeur {
             .collect()
     }
 
-    /// Les joints d'un plateau « schéma cinématique ».
-    fn elements_joints(&self) -> Vec<ElementAffiche> {
-        let plateau = self.plateau();
-        self.projet
-            .enfants_vivants(&plateau)
-            .into_iter()
-            .filter(|reference| {
-                self.projet
-                    .modele
-                    .objet_vivant(reference)
-                    .is_some_and(|objet| objet.type_objet == TypeObjet::Joint)
-            })
-            .map(|reference| ElementAffiche {
-                position: self
-                    .projet
-                    .modele
-                    .positions
-                    .get(&reference)
-                    .copied()
-                    .unwrap_or((0.0, 0.0)),
-                corps: CorpsElement::Joint {
-                    type_joint: self
-                        .projet
-                        .modele
-                        .types_joint
-                        .get(&reference)
-                        .cloned()
-                        .unwrap_or_else(|| "inconnu".to_string()),
-                },
-                reference,
-            })
-            .collect()
-    }
-
-    /// Les éléments d'un plateau « sous-schéma » : des joints (le
-    /// sous-schéma est un schéma cinématique, ex. 3 ponctuelles),
-    /// des traits (pièces) et des points de liaison entre eux.
-    fn elements_sous_schema(&self) -> Vec<ElementAffiche> {
-        let plateau = self.plateau();
-        let mut elements = self.elements_joints();
-        // Traits (pièces à interfacer).
-        for reference in self.projet.enfants_vivants(&plateau) {
-            let Some(objet) = self.projet.modele.objet_vivant(&reference) else {
-                continue;
-            };
-            if objet.type_objet != TypeObjet::Trait {
-                continue;
-            }
-            let Some((debut, fin)) = self.projet.modele.traits.get(&reference) else {
-                continue;
-            };
-            let (debut, fin) = (*debut, *fin);
-            elements.push(ElementAffiche {
-                position: ((debut.0 + fin.0) / 2.0, (debut.1 + fin.1) / 2.0),
-                corps: CorpsElement::Trait {
-                    debut: (debut.0, debut.1),
-                    fin: (fin.0, fin.1),
-                },
-                reference,
-            });
-        }
-        // Points de liaison : sans parent dans le cœur, ils sont
-        // rattachés au plateau par leurs traits.
-        for (reference, point) in &self.projet.modele.points {
-            if self.projet.modele.objet_vivant(reference).is_none() {
-                continue;
-            }
-            let traits_du_plateau =
-                [point.trait_a.clone(), point.trait_b.clone()]
-                    .iter()
-                    .all(|trait_ref| {
-                        self.projet.modele.objet_vivant(trait_ref).is_some()
-                            && self.projet.parent_de(trait_ref) == Some(plateau.clone())
-                    });
-            if traits_du_plateau {
-                elements.push(ElementAffiche {
-                    position: (point.coordonnees.0, point.coordonnees.1),
-                    corps: CorpsElement::Point,
-                    reference: reference.clone(),
-                });
-            }
-        }
-        elements
-    }
-
-    /// Les flèches (ou liaisons) du plateau courant.
+    /// Les flèches du plateau courant.
     pub fn fleches(&self) -> Vec<FlecheAffichee> {
-        match self.nature() {
-            Nature::A0 => self.fleches_a0(),
-            Nature::SchemaCinematique | Nature::SousSchema => self.liaisons_joints(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Les flux typés d'un plateau A0.
-    fn fleches_a0(&self) -> Vec<FlecheAffichee> {
         let plateau = self.plateau();
         self.projet
             .modele
@@ -418,46 +255,6 @@ impl Editeur {
                     .copied()
                     .unwrap_or((0.0, 0.0)),
                 type_flux: fleche.type_flux.clone(),
-                avec_pointe: true,
-            })
-            .collect()
-    }
-
-    /// Les liaisons (non orientées) entre joints du plateau.
-    fn liaisons_joints(&self) -> Vec<FlecheAffichee> {
-        let plateau = self.plateau();
-        self.projet
-            .modele
-            .liaisons_joints
-            .iter()
-            .filter(|(a, b)| {
-                [a, b].iter().all(|joint| {
-                    self.projet.modele.objet_vivant(joint).is_some()
-                        && self.projet.parent_de(joint) == Some(plateau.clone())
-                })
-            })
-            .map(|(a, b)| FlecheAffichee {
-                // Une liaison n'est pas un objet : la sélection tombe sur
-                // le joint source.
-                reference: a.clone(),
-                source: a.clone(),
-                cible: b.clone(),
-                position_source: self
-                    .projet
-                    .modele
-                    .positions
-                    .get(a)
-                    .copied()
-                    .unwrap_or((0.0, 0.0)),
-                position_cible: self
-                    .projet
-                    .modele
-                    .positions
-                    .get(b)
-                    .copied()
-                    .unwrap_or((0.0, 0.0)),
-                type_flux: String::new(),
-                avec_pointe: false,
             })
             .collect()
     }
@@ -486,34 +283,12 @@ impl Editeur {
     ) {
         match evenement {
             EvenementTableau::Selection(reference) => {
-                // Outil « point » (sous-schéma) : mémorise les deux
-                // traits cliqués avant le placement.
-                if self.outil_point
-                    && self
-                        .projet
-                        .modele
-                        .objet_vivant(&reference)
-                        .is_some_and(|objet| objet.type_objet == TypeObjet::Trait)
-                {
-                    if self.point_trait_a.is_none() {
-                        self.point_trait_a = Some(reference.clone());
-                    } else if self.point_trait_b.is_none()
-                        && self.point_trait_a.as_ref() != Some(&reference)
-                    {
-                        self.point_trait_b = Some(reference.clone());
-                    }
-                }
                 // Outil « connecter » : premier clic = source, second = cible.
                 if self.outil_connexion {
                     match self.connexion_source.take() {
                         Some(source) => {
                             if source != reference {
-                                match self.nature() {
-                                    Nature::SchemaCinematique | Nature::SousSchema => {
-                                        self.relier_joints(&source, &reference, auteur, message)
-                                    }
-                                    _ => self.creer_fleche(&source, &reference, auteur, message),
-                                }
+                                self.creer_fleche(&source, &reference, auteur, message);
                             }
                         }
                         None => self.connexion_source = Some(reference.clone()),
@@ -530,18 +305,6 @@ impl Editeur {
                 reference,
                 position,
             } => {
-                // Traits et points sont figés à ce stade (aucune action
-                // de modification dans le cœur).
-                let fige = self
-                    .projet
-                    .modele
-                    .objet_vivant(&reference)
-                    .is_some_and(|objet| {
-                        matches!(objet.type_objet, TypeObjet::Trait | TypeObjet::Point)
-                    });
-                if fige {
-                    return;
-                }
                 let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
                 if let Err(erreur) = transaction.deplacer_objet(&reference, position.0, position.1)
                 {
@@ -550,99 +313,36 @@ impl Editeur {
                 }
                 self.appliquer(transaction, message);
             }
-            EvenementTableau::Creation { position } => match self.nature() {
-                Nature::SchemaCinematique => {
-                    self.creer_joint(position.0, position.1, auteur, message)
-                }
-                Nature::SousSchema => {
-                    // Point armé : le double-clic place le point de
-                    // liaison ; sinon on crée un joint.
-                    if self.point_trait_a.is_some() && self.point_trait_b.is_some() {
-                        self.placer_point(position, auteur, message);
-                    } else {
-                        self.creer_joint(position.0, position.1, auteur, message);
-                    }
-                }
-                Nature::A0 => {
-                    let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-                    let Ok(reference) =
-                        transaction.creer_objet(&self.plateau(), TypeObjet::BulleA0)
-                    else {
-                        signaler(message, "création impossible", true);
-                        return;
-                    };
-                    let _ = transaction.renommer_objet(&reference, "Nouvelle bulle");
-                    let _ = transaction.deplacer_objet(&reference, position.0, position.1);
-                    self.appliquer(transaction, message);
-                    self.tampon_nom = "Nouvelle bulle".to_string();
-                    self.selection = Some(reference);
-                }
-                Nature::Representation3d => {}
-            },
-            EvenementTableau::Tracer { debut, fin } => {
+            EvenementTableau::Creation { position } => {
                 let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-                if let Err(erreur) = transaction.creer_trait(
-                    &self.plateau(),
-                    (debut.0, debut.1, 0.0),
-                    (fin.0, fin.1, 0.0),
-                ) {
-                    signaler(message, erreur.to_string(), true);
+                let Ok(reference) = transaction.creer_objet(&self.plateau(), TypeObjet::BulleA0)
+                else {
+                    signaler(message, "création impossible", true);
                     return;
-                }
+                };
+                let _ = transaction.renommer_objet(&reference, "Nouvelle bulle");
+                let _ = transaction.deplacer_objet(&reference, position.0, position.1);
                 self.appliquer(transaction, message);
+                self.tampon_nom = "Nouvelle bulle".to_string();
+                self.selection = Some(reference);
             }
             EvenementTableau::Ouverture(reference) => self.entrer(&reference, message),
         }
     }
 
     /// Entre dans un élément (double-clic, ou bouton réalisateur) :
-    /// bulle, objet conteneur, ou joint via sa réalisation.
+    /// bulle ou objet conteneur.
     fn entrer(&mut self, reference: &Ref, message: &mut Option<Message>) {
-        let type_objet = self
+        let entreable = self
             .projet
             .modele
             .objet_vivant(reference)
-            .map(|objet| objet.type_objet);
-        match type_objet {
-            Some(TypeObjet::BulleA0 | TypeObjet::Conteneur) => {}
-            Some(TypeObjet::Joint) => {
-                // Entrer dans un joint, c'est entrer dans sa réalisation.
-                match self
-                    .projet
-                    .modele
-                    .realisations
-                    .get(reference)
-                    .filter(|realisation| {
-                        self.projet
-                            .modele
-                            .objet_vivant(&realisation.contenu)
-                            .is_some()
-                    })
-                {
-                    Some(realisation) => {
-                        let contenu = realisation.contenu.clone();
-                        // Un double-clic déclenche deux entrées : la
-                        // seconde est ignorée.
-                        if self.pile.last() == Some(&contenu) {
-                            return;
-                        }
-                        self.pile.push(contenu);
-                        self.selection = None;
-                        self.connexion_source = None;
-                        self.tableau.recadrer();
-                    }
-                    None => signaler(
-                        message,
-                        "Joint vide : choisissez sa réalisation dans l'inspecteur (sous-schéma ou représentation 3D).",
-                        false,
-                    ),
-                }
-                return;
-            }
-            _ => {
-                signaler(message, "On n'entre que dans une bulle ou un objet.", true);
-                return;
-            }
+            .is_some_and(|objet| {
+                matches!(objet.type_objet, TypeObjet::BulleA0 | TypeObjet::Conteneur)
+            });
+        if !entreable {
+            signaler(message, "On n'entre que dans une bulle ou un objet.", true);
+            return;
         }
         // Un double-clic sur le bouton réalisateur déclenche deux
         // entrées : la seconde est ignorée.
@@ -713,151 +413,6 @@ impl Editeur {
             return;
         }
         self.appliquer(transaction, message);
-    }
-
-    /// Le type de joint de la prochaine création.
-    pub fn definir_type_joint(&mut self, type_joint: &str) {
-        self.type_joint = type_joint.to_string();
-    }
-
-    /// Crée un joint du type choisi, à la position donnée.
-    pub fn creer_joint(&mut self, x: f64, y: f64, auteur: &str, message: &mut Option<Message>) {
-        let type_joint = self.type_joint.trim().to_string();
-        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        let Ok(joint) = transaction.creer_joint(&self.plateau(), &type_joint) else {
-            signaler(message, "création de joint impossible", true);
-            return;
-        };
-        let _ = transaction.deplacer_objet(&joint, x, y);
-        self.appliquer(transaction, message);
-        self.selection = Some(joint);
-    }
-
-    /// Relie deux joints du plateau courant (cdc §4.3).
-    pub fn relier_joints(&mut self, a: &Ref, b: &Ref, auteur: &str, message: &mut Option<Message>) {
-        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        if let Err(erreur) = transaction.relier_joints(a, b) {
-            signaler(message, erreur.to_string(), true);
-            return;
-        }
-        self.appliquer(transaction, message);
-    }
-
-    /// Fixe la distance (en millimètres) entre deux éléments.
-    pub fn fixer_distance(
-        &mut self,
-        a: &Ref,
-        b: &Ref,
-        distance: f64,
-        auteur: &str,
-        message: &mut Option<Message>,
-    ) {
-        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        if let Err(erreur) = transaction.fixer_distance(a, b, distance) {
-            signaler(message, erreur.to_string(), true);
-            return;
-        }
-        self.appliquer(transaction, message);
-    }
-
-    /// La distance (mm) entre deux éléments, si elle est fixée.
-    pub fn distance_entre(&self, a: &Ref, b: &Ref) -> Option<f64> {
-        let cle = if a <= b {
-            (a.clone(), b.clone())
-        } else {
-            (b.clone(), a.clone())
-        };
-        self.projet.modele.distances.get(&cle).copied()
-    }
-
-    /// Les joints liés au joint donné, présents sur le plateau courant.
-    pub fn joints_lies(&self, joint: &Ref) -> Vec<Ref> {
-        self.projet
-            .modele
-            .liaisons_joints
-            .iter()
-            .filter(|(a, b)| a == joint || b == joint)
-            .map(|(a, b)| if a == joint { b.clone() } else { a.clone() })
-            .filter(|autre| {
-                self.projet.modele.objet_vivant(autre).is_some()
-                    && self.projet.parent_de(autre) == Some(self.plateau())
-            })
-            .collect()
-    }
-
-    /// Crée la réalisation du joint sélectionné : `"sousSchema"` ou
-    /// `"representation3d"` (cdc §4.3).
-    pub fn creer_realisation(
-        &mut self,
-        type_realisation: &str,
-        auteur: &str,
-        message: &mut Option<Message>,
-    ) {
-        let Some(joint) = self.selection.clone() else {
-            return;
-        };
-        if !self
-            .projet
-            .modele
-            .objet_vivant(&joint)
-            .is_some_and(|objet| objet.type_objet == TypeObjet::Joint)
-        {
-            signaler(message, "Sélectionnez d'abord un joint.", true);
-            return;
-        }
-        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        let Ok(contenu) = transaction.definir_realisation(&joint, type_realisation) else {
-            signaler(message, "création de réalisation impossible", true);
-            return;
-        };
-        match type_realisation {
-            "sousSchema" => {
-                let _ = transaction.renommer_objet(&contenu, "Sous-schéma");
-                let _ = transaction.definir_champ(&contenu, "nature", "sousSchema");
-            }
-            "representation3d" => {
-                let _ = transaction.renommer_objet(&contenu, "Représentation 3D");
-                let _ = transaction.definir_champ(&contenu, "nature", "representation3d");
-            }
-            _ => {}
-        }
-        self.appliquer(transaction, message);
-        signaler(
-            message,
-            "Réalisation créée : double-cliquez le joint pour y entrer.",
-            false,
-        );
-    }
-
-    /// Crée l'élément réalisateur typé de la bulle sélectionnée :
-    /// `"objetCAO"` ou `"schemaCinematique"` (cdc §4.2).
-    pub fn creer_realisateur(&mut self, nature: &str, auteur: &str, message: &mut Option<Message>) {
-        let Some(bulle) = self.selection.clone() else {
-            return;
-        };
-        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        // Le réalisateur vit dans la bulle ; il est masqué du plateau
-        // de décomposition et présenté comme bouton en bas de la bulle.
-        let Ok(objet) = transaction.creer_objet(&bulle, TypeObjet::Conteneur) else {
-            signaler(message, "création impossible", true);
-            return;
-        };
-        match nature {
-            "schemaCinematique" => {
-                let _ = transaction.renommer_objet(&objet, "Schéma cinématique");
-                let _ = transaction.definir_champ(&objet, "nature", "schemaCinematique");
-            }
-            _ => {
-                let _ = transaction.renommer_objet(&objet, "Objet de CAO");
-            }
-        }
-        let _ = transaction.definir_champ(&bulle, "elementRealisateur", &objet.to_string());
-        self.appliquer(transaction, message);
-        signaler(
-            message,
-            "Élément créé : cliquez son bouton en bas de la bulle.",
-            false,
-        );
     }
 
     /// Crée une variante du conteneur courant et l'active.
@@ -966,45 +521,24 @@ impl Editeur {
     /// Crée l'objet de CAO réalisant la sélection (bouton « + », cdc
     /// §4.2) et l'enregistre dans le champ `elementRealisateur`.
     pub fn creer_objet_cao(&mut self, auteur: &str, message: &mut Option<Message>) {
-        self.creer_realisateur("objetCAO", auteur, message);
-    }
-
-    /// Crée le point de liaison entre deux traits (outil « point »,
-    /// cdc §4.3).
-    pub fn creer_point(
-        &mut self,
-        trait_a: &Ref,
-        trait_b: &Ref,
-        x: f64,
-        y: f64,
-        auteur: &str,
-        message: &mut Option<Message>,
-    ) {
-        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        if let Err(erreur) = transaction.creer_point(trait_a, trait_b, (x, y, 0.0)) {
-            signaler(message, erreur.to_string(), true);
-            return;
-        }
-        self.appliquer(transaction, message);
-    }
-
-    /// Place le point de liaison entre les deux traits mémorisés par
-    /// l'outil « point » (sous-schéma).
-    fn placer_point(&mut self, position: (f64, f64), auteur: &str, message: &mut Option<Message>) {
-        let (Some(trait_a), Some(trait_b)) =
-            (self.point_trait_a.clone(), self.point_trait_b.clone())
-        else {
-            signaler(
-                message,
-                "Cliquez d'abord deux traits avec l'outil Point, puis double-cliquez pour placer le point.",
-                true,
-            );
+        let Some(bulle) = self.selection.clone() else {
             return;
         };
-        self.creer_point(&trait_a, &trait_b, position.0, position.1, auteur, message);
-        self.point_trait_a = None;
-        self.point_trait_b = None;
-        self.outil_point = false;
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        // L'objet vit dans la bulle ; il est masqué du plateau de
+        // décomposition et présenté comme bouton en bas de la bulle.
+        let Ok(objet) = transaction.creer_objet(&bulle, TypeObjet::Conteneur) else {
+            signaler(message, "création impossible", true);
+            return;
+        };
+        let _ = transaction.renommer_objet(&objet, "Objet de CAO");
+        let _ = transaction.definir_champ(&bulle, "elementRealisateur", &objet.to_string());
+        self.appliquer(transaction, message);
+        signaler(
+            message,
+            "Objet de CAO créé : cliquez son bouton en bas de la bulle.",
+            false,
+        );
     }
 
     fn nom_de(&self, reference: &Ref) -> Option<String> {
@@ -1043,15 +577,6 @@ impl Editeur {
         let element_realisateur = self.champ_de(reference, "elementRealisateur");
         self.tampons
             .insert("elementRealisateur".to_string(), element_realisateur);
-        // Distances (mm) vers les joints liés à la sélection.
-        self.tampons_distance.clear();
-        for autre in self.joints_lies(reference) {
-            let valeur = self
-                .distance_entre(reference, &autre)
-                .map(|d| format!("{d}"))
-                .unwrap_or_default();
-            self.tampons_distance.insert(autre, valeur);
-        }
     }
 
     fn appliquer(&mut self, transaction: Transaction, message: &mut Option<Message>) {
@@ -1285,10 +810,6 @@ fn afficher_editeur(
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         editeur.outil_connexion = false;
         editeur.connexion_source = None;
-        editeur.outil_trace = false;
-        editeur.outil_point = false;
-        editeur.point_trait_a = None;
-        editeur.point_trait_b = None;
     }
 
     egui::Panel::top("barre").show(ui, |ui| {
@@ -1348,11 +869,9 @@ fn afficher_editeur(
         let elements = editeur.elements();
         let fleches = editeur.fleches();
         let selection = editeur.selection.clone();
-        let outil_trace = editeur.outil_trace && editeur.nature() == Nature::SousSchema;
-        let evenements =
-            editeur
-                .tableau
-                .afficher(ui, &elements, &fleches, selection.as_ref(), outil_trace);
+        let evenements = editeur
+            .tableau
+            .afficher(ui, &elements, &fleches, selection.as_ref());
         for evenement in evenements {
             editeur.traiter_evenement(evenement, auteur, message);
         }
@@ -1445,115 +964,28 @@ fn afficher_barre_outils(
     message: &mut Option<Message>,
 ) {
     ui.horizontal(|ui| {
-        match editeur.nature() {
-            Nature::A0 => {
-                if ui.button("+ Ajouter une bulle").clicked() {
-                    let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
-                    let position = decale_new(index);
-                    editeur.traiter_evenement(
-                        EvenementTableau::Creation { position },
-                        auteur,
-                        message,
-                    );
-                }
-                let libelle_connexion = if editeur.connexion_source.is_some() {
-                    "Connecter : cliquez la cible (Échap pour annuler)"
-                } else {
-                    "Connecter des bulles"
-                };
-                if ui
-                    .selectable_label(editeur.outil_connexion, libelle_connexion)
-                    .clicked()
-                {
-                    editeur.outil_connexion = !editeur.outil_connexion;
-                    editeur.connexion_source = None;
-                }
-                if editeur.outil_connexion {
-                    ui.label("type de flux :");
-                    egui::TextEdit::singleline(&mut editeur.type_flux)
-                        .desired_width(90.0)
-                        .show(ui);
-                }
-            }
-            Nature::SchemaCinematique => {
-                ui.label("Joint à créer :");
-                egui::ComboBox::from_id_salt("type_joint")
-                    .selected_text(&editeur.type_joint)
-                    .show_ui(ui, |ui| {
-                        for type_joint in CATALOGUE_JOINTS {
-                            ui.selectable_value(
-                                &mut editeur.type_joint,
-                                type_joint.to_string(),
-                                type_joint,
-                            );
-                        }
-                    });
-                if ui.button("+ Ajouter le joint").clicked() {
-                    let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
-                    let position = decale_new(index);
-                    editeur.creer_joint(position.0, position.1, auteur, message);
-                }
-                let libelle = if editeur.connexion_source.is_some() {
-                    "Relier : cliquez le second joint (Échap pour annuler)"
-                } else {
-                    "Relier des joints"
-                };
-                if ui.selectable_label(editeur.outil_connexion, libelle).clicked() {
-                    editeur.outil_connexion = !editeur.outil_connexion;
-                    editeur.connexion_source = None;
-                }
-            }
-            Nature::SousSchema => {
-                ui.label("Joint à créer :");
-                egui::ComboBox::from_id_salt("type_joint_sous_schema")
-                    .selected_text(&editeur.type_joint)
-                    .show_ui(ui, |ui| {
-                        for type_joint in CATALOGUE_JOINTS {
-                            ui.selectable_value(
-                                &mut editeur.type_joint,
-                                type_joint.to_string(),
-                                type_joint,
-                            );
-                        }
-                    });
-                if ui.button("+ Ajouter le joint").clicked() {
-                    let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
-                    let position = decale_new(index);
-                    editeur.creer_joint(position.0, position.1, auteur, message);
-                }
-                let libelle = if editeur.connexion_source.is_some() {
-                    "Relier : cliquez le second joint (Échap pour annuler)"
-                } else {
-                    "Relier des joints"
-                };
-                if ui.selectable_label(editeur.outil_connexion, libelle).clicked() {
-                    editeur.outil_connexion = !editeur.outil_connexion;
-                    editeur.connexion_source = None;
-                }
-                ui.separator();
-                if ui
-                    .selectable_label(editeur.outil_trace, "Tracer un trait")
-                    .clicked()
-                {
-                    editeur.outil_trace = !editeur.outil_trace;
-                }
-                let libelle_point = match (
-                    editeur.point_trait_a.is_some(),
-                    editeur.point_trait_b.is_some(),
-                ) {
-                    (false, _) => "Point : cliquez deux traits…",
-                    (true, false) => "Point : cliquez le second trait…",
-                    (true, true) => "Point : double-cliquez pour placer…",
-                };
-                if ui.selectable_label(editeur.outil_point, libelle_point).clicked() {
-                    editeur.outil_point = !editeur.outil_point;
-                    editeur.point_trait_a = None;
-                    editeur.point_trait_b = None;
-                }
-            }
-            Nature::Representation3d => {
-                ui.small("Visualiseur 3D à venir (phase 6).");
-            }
+        if ui.button("+ Ajouter une bulle").clicked() {
+            let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
+            let position = decale_new(index);
+            editeur.traiter_evenement(EvenementTableau::Creation { position }, auteur, message);
+        }
+        let libelle_connexion = if editeur.connexion_source.is_some() {
+            "Connecter : cliquez la cible (Échap pour annuler)"
+        } else {
+            "Connecter des bulles"
+        };
+        if ui
+            .selectable_label(editeur.outil_connexion, libelle_connexion)
+            .clicked()
+        {
+            editeur.outil_connexion = !editeur.outil_connexion;
+            editeur.connexion_source = None;
+        }
+        if editeur.outil_connexion {
+            ui.label("type de flux :");
+            egui::TextEdit::singleline(&mut editeur.type_flux)
+                .desired_width(90.0)
+                .show(ui);
         }
         ui.separator();
         ui.label(format!("Zoom : {:.0} %", editeur.tableau.zoom() * 100.0));
@@ -1561,12 +993,7 @@ fn afficher_barre_outils(
             editeur.tableau.recadrer();
         }
         ui.separator();
-        ui.small(match editeur.nature() {
-            Nature::A0 => "Clic : sélectionner — double-clic : entrer (fond : créer) — glisser : déplacer",
-            Nature::SchemaCinematique => "Double-clic : créer le joint choisi — clic : sélectionner — Relier : lier deux joints",
-            Nature::SousSchema => "Joints comme au niveau supérieur — Tracer : glissez sur le fond — Point : deux traits puis double-clic",
-            Nature::Representation3d => "(réservé)",
-        });
+        ui.small("Clic : sélectionner — double-clic : entrer (fond : créer) — glisser : déplacer");
     });
 }
 
@@ -1642,17 +1069,11 @@ fn afficher_inspecteur(
             .cloned()
             .unwrap_or_default();
         if realisateur.trim().is_empty() {
-            ui.horizontal(|ui| {
-                if ui.button("+ Objet de CAO").clicked() {
-                    editeur.creer_realisateur("objetCAO", auteur, message);
-                    editeur.sync_tampons(&reference);
-                }
-                if ui.button("+ Schéma cinématique").clicked() {
-                    editeur.creer_realisateur("schemaCinematique", auteur, message);
-                    editeur.sync_tampons(&reference);
-                }
-            });
-            ui.small("(D'autres types viendront s'ajouter au bouton +.)");
+            if ui.button("+ Créer un objet de CAO").clicked() {
+                editeur.creer_objet_cao(auteur, message);
+                editeur.sync_tampons(&reference);
+            }
+            ui.small("(Le bouton + offrira d'autres types plus tard : schéma cinématique…)");
         } else {
             ui.monospace(&realisateur);
             ui.horizontal(|ui| {
@@ -1667,135 +1088,9 @@ fn afficher_inspecteur(
         }
     }
 
-    // Joint (schéma cinématique).
-    if editeur
-        .projet
-        .modele
-        .objet_vivant(&reference)
-        .is_some_and(|objet| objet.type_objet == TypeObjet::Joint)
-    {
-        afficher_inspecteur_joint(ui, editeur, &reference, auteur, message);
-    }
-
-    // Trait ou point (sous-schéma).
-    if editeur
-        .projet
-        .modele
-        .objet_vivant(&reference)
-        .is_some_and(|objet| matches!(objet.type_objet, TypeObjet::Trait | TypeObjet::Point))
-    {
-        afficher_inspecteur_geometrie(ui, editeur, &reference);
-    }
-
     ui.add_space(8.0);
     if ui.button("Supprimer l'élément").clicked() {
         editeur.supprimer_selection(auteur, message);
-    }
-}
-
-/// Inspecteur d'un joint : liaisons, distances, réalisation.
-fn afficher_inspecteur_joint(
-    ui: &mut egui::Ui,
-    editeur: &mut Editeur,
-    reference: &Ref,
-    auteur: &str,
-    message: &mut Option<Message>,
-) {
-    ui.add_space(8.0);
-    ui.separator();
-    ui.heading("Joint");
-    let type_joint = editeur
-        .projet
-        .modele
-        .types_joint
-        .get(reference)
-        .cloned()
-        .unwrap_or_else(|| "inconnu".to_string());
-    ui.label(format!("Type : {type_joint}"));
-
-    // Liaisons et distances (mm).
-    let lies = editeur.joints_lies(reference);
-    if lies.is_empty() {
-        ui.small("(aucune liaison — barre d'outils « Relier des joints »)");
-    } else {
-        ui.label("Distances :");
-        for autre in lies {
-            ui.horizontal(|ui| {
-                let nom = editeur
-                    .projet
-                    .modele
-                    .objet_vivant(&autre)
-                    .and_then(|objet| objet.nom.clone())
-                    .unwrap_or_else(|| format!("{autre}"));
-                ui.label(nom);
-                let tampon = editeur.tampons_distance.entry(autre.clone()).or_default();
-                let reponse = egui::TextEdit::singleline(tampon)
-                    .hint_text("mm")
-                    .desired_width(70.0)
-                    .show(ui)
-                    .response;
-                if reponse.lost_focus() {
-                    let saisie = tampon.trim().to_string();
-                    match saisie.parse::<f64>() {
-                        Ok(distance) => {
-                            editeur.fixer_distance(reference, &autre, distance, auteur, message)
-                        }
-                        Err(_) if saisie.is_empty() => {}
-                        Err(_) => {
-                            signaler(message, "Distance invalide (nombre en mm).", true);
-                        }
-                    }
-                }
-                ui.label("mm");
-            });
-        }
-    }
-
-    // Réalisation (cdc §4.3).
-    ui.add_space(4.0);
-    ui.separator();
-    ui.label("Réalisation du joint :");
-    match editeur.projet.modele.realisations.get(reference) {
-        Some(realisation) => {
-            let nom = editeur
-                .projet
-                .modele
-                .objet_vivant(&realisation.contenu)
-                .and_then(|objet| objet.nom.clone())
-                .unwrap_or_else(|| "(sans nom)".to_string());
-            ui.label(format!("{nom} ({})", realisation.type_realisation));
-            if ui.button("Entrer").clicked() {
-                editeur.entrer(reference, message);
-            }
-        }
-        None => {
-            if ui.button("Créer un sous-schéma cinématique").clicked() {
-                editeur.creer_realisation("sousSchema", auteur, message);
-            }
-            if ui.button("Créer une représentation 3D").clicked() {
-                editeur.creer_realisation("representation3d", auteur, message);
-            }
-        }
-    }
-}
-
-/// Inspecteur d'un trait ou d'un point (sous-schéma) : lecture seule.
-fn afficher_inspecteur_geometrie(ui: &mut egui::Ui, editeur: &Editeur, reference: &Ref) {
-    ui.add_space(8.0);
-    ui.separator();
-    if let Some((debut, fin)) = editeur.projet.modele.traits.get(reference) {
-        ui.label(format!(
-            "Trait : ({:.0}, {:.0}) → ({:.0}, {:.0})",
-            debut.0, debut.1, fin.0, fin.1
-        ));
-        ui.small("(pièce à interfacer — figé à ce stade)");
-    }
-    if let Some(point) = editeur.projet.modele.points.get(reference) {
-        ui.label(format!(
-            "Point de liaison : ({:.0}, {:.0}, {:.0})",
-            point.coordonnees.0, point.coordonnees.1, point.coordonnees.2
-        ));
-        ui.small("(figé à ce stade)");
     }
 }
 

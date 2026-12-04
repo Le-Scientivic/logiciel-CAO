@@ -38,20 +38,6 @@ pub enum CorpsElement {
         /// un bouton, un clic y entre.
         reference_realisateur: Option<Ref>,
     },
-    /// Joint normalisé d'un schéma cinématique (cdc §4.3).
-    Joint {
-        /// Le type normalisé (`pivot`, `appuiPlan`...).
-        type_joint: String,
-    },
-    /// Trait : pièce à interfacer, segment en unités monde (plan xy).
-    Trait {
-        /// Extrémité de départ.
-        debut: (f64, f64),
-        /// Extrémité d'arrivée.
-        fin: (f64, f64),
-    },
-    /// Point de liaison entre deux traits.
-    Point,
 }
 
 impl CorpsElement {
@@ -60,12 +46,6 @@ impl CorpsElement {
         match self {
             Self::Carte { .. } => Vec2::new(180.0, 64.0),
             Self::BulleA0 { .. } => Vec2::new(240.0, 150.0),
-            Self::Joint { .. } => Vec2::new(150.0, 44.0),
-            Self::Trait { debut, fin } => Vec2::new(
-                ((fin.0 - debut.0).abs() as f32 + 24.0).max(24.0),
-                ((fin.1 - debut.1).abs() as f32 + 24.0).max(24.0),
-            ),
-            Self::Point => Vec2::splat(20.0),
         }
     }
 }
@@ -94,9 +74,6 @@ pub struct FlecheAffichee {
     pub position_cible: (f64, f64),
     /// Type du flux (sert d'étiquette).
     pub type_flux: String,
-    /// Vrai pour une flèche orientée (flux A0) ; faux pour une
-    /// liaison non orientée (joints).
-    pub avec_pointe: bool,
 }
 
 /// Événements produits par le tableau, à traduire en actions.
@@ -120,13 +97,6 @@ pub enum EvenementTableau {
     },
     /// Double-clic sur un élément (entrer dedans).
     Ouverture(Ref),
-    /// Tracé d'un segment sur le fond (outil « trait »).
-    Tracer {
-        /// Extrémité de départ, en unités monde.
-        debut: (f64, f64),
-        /// Extrémité d'arrivée, en unités monde.
-        fin: (f64, f64),
-    },
 }
 
 /// État du tableau blanc (pan/zoom persistants entre les trames).
@@ -153,10 +123,6 @@ enum Interaction {
         reference: Ref,
         origine: Pos2,
         position_initiale: (f64, f64),
-    },
-    /// Tracé d'un segment (outil « trait ») sur le fond.
-    Trace {
-        origine: Pos2,
     },
 }
 
@@ -190,15 +156,12 @@ impl TableauBlanc {
     }
 
     /// Affiche le tableau et retourne les événements de la trame.
-    /// `outil_trace` : les glissements sur le fond tracent un segment
-    /// au lieu de déplacer la vue.
     pub fn afficher(
         &mut self,
         ui: &mut egui::Ui,
         elements: &[ElementAffiche],
         fleches: &[FlecheAffichee],
         selection: Option<&Ref>,
-        outil_trace: bool,
     ) -> Vec<EvenementTableau> {
         let (reponse, peintre) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         self.zone = reponse.rect;
@@ -268,14 +231,6 @@ impl TableauBlanc {
             );
         }
 
-        // Aperçu du segment en cours de tracé.
-        if let (Interaction::Trace { origine }, Some(pointeur)) = (&self.interaction, pointeur) {
-            peintre.line_segment(
-                [*origine, pointeur],
-                Stroke::new(2.0, Color32::from_rgb(126, 178, 255)),
-            );
-        }
-
         // Interactions pointeur.
         if let Some(pointeur) = pointeur {
             let monde = self.ecran_vers_monde(pointeur.to_vec2());
@@ -294,7 +249,6 @@ impl TableauBlanc {
                         origine: pointeur,
                         position_initiale: element.position,
                     },
-                    None if outil_trace => Interaction::Trace { origine: pointeur },
                     None => Interaction::Pan {
                         origine: pointeur,
                         pan_initial: self.pan,
@@ -311,30 +265,20 @@ impl TableauBlanc {
                 }
             }
             if reponse.drag_stopped() {
-                match &self.interaction {
-                    Interaction::Deplacement {
-                        reference,
-                        origine,
-                        position_initiale,
-                    } => {
-                        let delta = (pointeur - *origine) / self.zoom;
-                        evenements.push(EvenementTableau::Deplacement {
-                            reference: reference.clone(),
-                            position: (
-                                position_initiale.0 + delta.x as f64,
-                                position_initiale.1 + delta.y as f64,
-                            ),
-                        });
-                    }
-                    // Tracé : ignorer les micro-glissements (vrais clics).
-                    Interaction::Trace { origine } if (pointeur - *origine).length() > 8.0 => {
-                        let debut = self.ecran_vers_monde(origine.to_vec2());
-                        evenements.push(EvenementTableau::Tracer {
-                            debut: (debut.x as f64, debut.y as f64),
-                            fin: (monde.x as f64, monde.y as f64),
-                        });
-                    }
-                    _ => {}
+                if let Interaction::Deplacement {
+                    reference,
+                    origine,
+                    position_initiale,
+                } = &self.interaction
+                {
+                    let delta = (pointeur - *origine) / self.zoom;
+                    evenements.push(EvenementTableau::Deplacement {
+                        reference: reference.clone(),
+                        position: (
+                            position_initiale.0 + delta.x as f64,
+                            position_initiale.1 + delta.y as f64,
+                        ),
+                    });
                 }
                 self.interaction = Interaction::Aucune;
             }
@@ -570,52 +514,6 @@ impl TableauBlanc {
                     }
                 }
             }
-            CorpsElement::Joint { type_joint } => {
-                let taille = corps.taille() * self.zoom;
-                let rect = Rect::from_center_size(centre, taille);
-                self.dessiner_cadre(peintre, rect, selectionne);
-                if self.zoom >= 0.35 {
-                    // Disque du symbole cinématique à gauche, type à droite.
-                    peintre.circle_filled(
-                        Pos2::new(rect.left() + 22.0 * self.zoom, centre.y),
-                        8.0 * self.zoom,
-                        Color32::from_rgb(126, 178, 255),
-                    );
-                    peintre.text(
-                        Pos2::new(rect.left() + 40.0 * self.zoom, centre.y),
-                        egui::Align2::LEFT_CENTER,
-                        type_joint,
-                        FontId::proportional(13.0 * self.zoom),
-                        Color32::from_rgb(235, 238, 245),
-                    );
-                }
-            }
-            CorpsElement::Trait { debut, fin } => {
-                let ecran_debut = self.monde_vers_ecran(Vec2::new(debut.0 as f32, debut.1 as f32));
-                let ecran_fin = self.monde_vers_ecran(Vec2::new(fin.0 as f32, fin.1 as f32));
-                peintre.line_segment(
-                    [ecran_debut, ecran_fin],
-                    Stroke::new(
-                        if selectionne { 5.0 } else { 4.0 } * self.zoom,
-                        if selectionne {
-                            Color32::WHITE
-                        } else {
-                            Color32::from_rgb(170, 190, 220)
-                        },
-                    ),
-                );
-            }
-            CorpsElement::Point => {
-                peintre.circle_filled(
-                    centre,
-                    6.0 * self.zoom,
-                    if selectionne {
-                        Color32::WHITE
-                    } else {
-                        Color32::from_rgb(255, 200, 90)
-                    },
-                );
-            }
         }
     }
 
@@ -660,17 +558,10 @@ impl TableauBlanc {
         let debut = source + direction * distance_bord(demi_source, direction) + direction * 4.0;
         let fin = cible
             - direction * distance_bord(demi_cible, direction)
-            - if fleche.avec_pointe {
-                direction * (12.0 * self.zoom)
-            } else {
-                Vec2::ZERO
-            };
+            - direction * (12.0 * self.zoom);
 
         let couleur = if selectionnee {
             Color32::from_rgb(255, 255, 255)
-        } else if fleche.type_flux.is_empty() {
-            // Liaison non typée (joints) : teinte neutre.
-            Color32::from_rgb(150, 160, 175)
         } else {
             couleur_flux(&fleche.type_flux)
         };
@@ -678,20 +569,18 @@ impl TableauBlanc {
             [debut, fin],
             Stroke::new(if selectionnee { 3.0 } else { 2.0 }, couleur),
         );
-        // Pointe de flèche (flux orientés uniquement).
-        if fleche.avec_pointe {
-            let pointe = Vec2::new(-direction.y, direction.x);
-            let gauche = fin - direction * (12.0 * self.zoom) + pointe * (5.0 * self.zoom);
-            let droite = fin - direction * (12.0 * self.zoom) - pointe * (5.0 * self.zoom);
-            peintre.line_segment(
-                [fin, Pos2::new(gauche.x, gauche.y)],
-                Stroke::new(2.0, couleur),
-            );
-            peintre.line_segment(
-                [fin, Pos2::new(droite.x, droite.y)],
-                Stroke::new(2.0, couleur),
-            );
-        }
+        // Pointe de flèche.
+        let pointe = Vec2::new(-direction.y, direction.x);
+        let gauche = fin - direction * (12.0 * self.zoom) + pointe * (5.0 * self.zoom);
+        let droite = fin - direction * (12.0 * self.zoom) - pointe * (5.0 * self.zoom);
+        peintre.line_segment(
+            [fin, Pos2::new(gauche.x, gauche.y)],
+            Stroke::new(2.0, couleur),
+        );
+        peintre.line_segment(
+            [fin, Pos2::new(droite.x, droite.y)],
+            Stroke::new(2.0, couleur),
+        );
 
         // Étiquette du type, au milieu.
         if self.zoom >= 0.4 && !fleche.type_flux.is_empty() {
