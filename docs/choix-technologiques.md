@@ -89,7 +89,7 @@ Règles :
 1. **Serveur de collaboration** : quand le besoin arrivera — un binaire `cao-server` (framework HTTP recommandé : `axum`) exposant le cœur via API REST/WebSocket. Le cœur étant déjà découplé, rien à refaire.
 2. **Noyau géométrique** pour le vrai modelage 3D : recommandation **`opencascade-sys`/`opencascade` (bindings Rust d'OpenCascade)** si la licence (LGPL) convient ; alternative à suivre : **Fornjot** (noyau Rust natif, encore jeune). Décision en phase « manipulation 3D » de la roadmap.
 3. **Simulation** : intégration de solveurs externes via exécution pilotée (`std::process`) puis import des résultats ; format d'échange (CSV/JSON/HDF5) à choisir au moment de la phase concernée.
-4. **Licence du projet** : à trancher avant toute publication. Recommandation : **GPL-3.0** pour garantir que le projet et ses dérivés restent open source, ou **Apache-2.0** si l'adoption industrielle est prioritaire.
+4. **Licence du projet** : décision v0.1 — projet privé sans licence tant qu'il n'est pas publié. Pour la publication future, recommandation : **GPL-3.0** pour garantir que le projet et ses dérivés restent open source, ou **Apache-2.0** si l'adoption industrielle est prioritaire.
 
 ## 7. Outillage de développement
 

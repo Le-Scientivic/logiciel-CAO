@@ -1,0 +1,150 @@
+# Spécification du journal d'actions — format `fmlog` v1
+
+> Statut : v1 (phase 0). Toute évolution du format incrémente la version dans l'en-tête et est documentée ici.
+> Renvois : principes et exigences dans `cahier-des-charges.md` §3 ; implémentation dans la crate `cao-journal`.
+
+## 1. Rôle
+
+Le journal d'actions **est** le fichier de projet : le modèle de conception se reconstruit en rejouant ses entrées, dans l'ordre, de haut en bas. Le fichier :
+
+- est en **texte** (UTF-8, fins de ligne LF `\n`) ;
+- est **append-only** : une action n'est jamais modifiée ni supprimée en place (la compaction réécrit un nouveau journal, cf. §7) ;
+- ne met pas la taille au prix de la lisibilité.
+
+Convention de nommage : un projet est un dossier contenant un fichier `projet.fmlog` (plus tard : dépôt git autour, cf. `choix-technologiques.md` §5).
+
+## 2. Vue d'ensemble
+
+```
+fmlog v1
+# commentaire ignoré
+alice@2025-06-01T10:00:00Z creerObjet(racine)("conteneur"):(conteneur-1);
+alice@2025-06-01T10:01:12Z creerObjet(conteneur-1)("bulleA0"):(bulle-1);
+bob@2025-06-01T11:16:02Z#tx-a7f3 renommerObjet(bulle-1)("Vérin primaire"):();
+```
+
+- La **première ligne non vide et non commentée** est l'en-tête : `fmlog v1`.
+- Chaque ligne suivante non vide et non commentée est **une entrée** : métadonnées + une action.
+- Une entrée tient sur **une seule ligne**.
+
+## 3. Grammaire
+
+```
+<fichier>       ::= <en-tête> <ligne>*
+<en-tête>       ::= "fmlog" 1*<espace> "v" <version> <fin-ligne>
+<version>       ::= <chiffre>+
+
+<ligne>         ::= [<espace>* <commentaire> | <entrée>] <espace>* <fin-ligne>
+<commentaire>   ::= "#" <texte quelconque>
+
+<entrée>        ::= <métadonnées> 1*<espace> <action>
+<métadonnées>   ::= <auteur> "@" <estampille> [ "#" <transaction> ]
+<auteur>        ::= <mot>                       ; ex. alice
+<estampille>    ::= RFC 3339 (UTC recommandé)   ; ex. 2025-06-01T10:00:00Z
+<transaction>   ::= <mot>                       ; ex. tx-a7f3 (optionnelle)
+
+<action>        ::= <nom-action> <argument>* ":" <sortie>* ";"
+<nom-action>    ::= <lettre> <caractère-mot>*   ; ex. creerObjet
+<argument>      ::= "(" <valeur> ")"
+<sortie>        ::= "(" <valeur> ")"
+
+<valeur>        ::= <référence> | <texte> | <nombre>
+<référence>     ::= <mot>                       ; ex. bulle-1, 018f3a2e-...
+<texte>         ::= '"' <caractère-texte>* '"'  ; guillemets échappés : \"
+<nombre>        ::= ["-"] <chiffre>+ ["." <chiffre>+]
+<caractère-mot> ::= lettre | chiffre | "_" | "." | "-"
+```
+
+Règles complémentaires :
+
+- `<mot>` est non vide ; il ne peut pas contenir d'espace ni aucun caractère syntaxique (`@ # ( ) : ; "`).
+- Une paire vide `()` est admise et dénote une **liste vide** (aucune valeur) ; `action():();` est la forme canonique d'une action sans entrée ni sortie.
+- Les espaces sont autorisés **entre** les tokens d'une action (`creerObjet (a) (b) : (c) ;` est valide), jamais à l'intérieur d'une valeur.
+- Tout ce qui suit le `;` final sur la ligne ne peut être que des espaces.
+
+## 4. Valeurs
+
+| Type | Exemple | Usage |
+|---|---|---|
+| **Référence** | `bulle-1`, `018f3a2e-7b0c-7cc2-9ec3-1c5b5a9d1234` | Désigne un objet du modèle. Identifiant unique, **jamais réutilisé**. |
+| **Texte** | `"Vérin primaire"`, `"l'énergie"` | Valeur littérale : noms, champs, étiquettes. |
+| **Nombre** | `150`, `-40`, `0.125` | Coordonnées, distances, valeurs numériques. |
+
+- Les références produites par l'application sont des **UUID v7** (sérialisées en forme canonique 36 caractères, triables par temps). Les fichiers écrits à la main (fixtures, tutorials) peuvent utiliser des identifiants lisibles.
+- **Référence réservée** : `racine` désigne le conteneur racine virtuel ; c'est le seul « parent » accepté par `creerObjet` pour créer un objet de premier niveau.
+- Échappement dans les textes : `\"` (guillemet), `\\` (antislash), `\n`, `\t`, `\r`. Tout autre antislash est une erreur de syntaxe.
+
+## 5. Métadonnées
+
+Chaque entrée porte obligatoirement :
+
+- **auteur** : identifiant local de l'utilisateur (ex. `alice`) ;
+- **estampille** : date-heure RFC 3339 (UTC recommandé). Le parseur v1 valide le jeu de caractères ; la conformité RFC 3339 est requise par convention et testée ;
+- **transaction** (optionnelle) : regroupe les actions issues d'une même manipulation utilisateur. La transaction est l'unité de déplacement lors des fusions (CDC §3.3) et le garde-fou de cohérence : les actions d'une transaction se déplacent ensemble.
+
+## 6. Catalogue des actions — v1
+
+> La sémantique de rejeu (phase 1) fait autorité ; ce catalogue fixe les signatures. Toute nouvelle action est ajoutée ici avec un numéro de version de format si le rejeu d'anciens journaux l'exige.
+
+### 6.1 Objets (général)
+
+| Action | Signature | Sémantique |
+|---|---|---|
+| `creerObjet` | `creerObjet(refContenant)("typeObjet"):(refObjet)` | Crée un objet de type donné dans le conteneur `refContenant` (ou `racine`) |
+| `renommerObjet` | `renommerObjet(refObjet)("nouveauNom"):()` | Change le nom affichable de l'objet |
+| `deplacerObjet` | `deplacerObjet(refObjet)(x)(y):()` | Déplace l'objet dans son tableau blanc (coordonnées locales) |
+| `supprimerObjet` | `supprimerObjet(refObjet):()` | Supprime l'objet et sa descendance **du modèle** ; l'action reste dans le journal |
+| `definirChamp` | `definirChamp(refObjet)("champ")("valeur"):()` | Affecte un champ nommé (contraintes A0, action, titre, etc.) |
+
+Types d'objets v1 (`"typeObjet"`) : `conteneur` (tableau blanc / projet), `bulleA0`, `fleche`, `variante`, `joint`, `trait`, `point`, `representation3d`.
+
+Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnergie`, `contrainteConfiguration`, `contrainteReglage`, `contrainteExploitation`, `elementRealisateur`, `titre`.
+
+### 6.2 Diagramme A0
+
+| Action | Signature | Sémantique |
+|---|---|---|
+| `creerFleche` | `creerFleche(refSource)(refCible)("type"):(refFleche)` | Crée un flux typé (entrée/sortie) entre deux bulles |
+| `relierFleches` | `relierFleches(refFlecheA)(refFlecheB):()` | Marque deux flèches de même type comme reliées |
+
+### 6.3 Variantes (transverse)
+
+| Action | Signature | Sémantique |
+|---|---|---|
+| `creerVariante` | `creerVariante(refObjet):(refVariante)` | Ajoute une solution alternative à un élément |
+| `activerVariante` | `activerVariante(refObjet)(refVariante):()` | Mémorise la variante affichée (navigation flèches, compteur) |
+
+### 6.4 Schéma cinématique
+
+| Action | Signature | Sémantique |
+|---|---|---|
+| `creerJoint` | `creerJoint(refConteneur)("typeJoint"):(refJoint)` | Crée un joint normalisé dans un schéma |
+| `relierJoints` | `relierJoints(refJointA)(refJointB):()` | Relie deux joints |
+| `creerTrait` | `creerTrait(refConteneur)(x1)(y1)(z1)(x2)(y2)(z2):(refTrait)` | Crée un trait (pièce à interfacer) |
+| `creerPoint` | `creerPoint(refTraitA)(refTraitB)(x)(y)(z):(refPoint)` | Crée le point de liaison entre deux traits |
+| `fixerDistance` | `fixerDistance(refObjetA)(refObjetB)(distance):()` | Fixe une distance (en millimètres) entre deux éléments |
+| `definirRealisation` | `definirRealisation(refJoint)("typeRealisation"):(refRealisation)` | Associe à un joint soit un sous-schéma cinématique (`"sousSchema"`), soit une représentation 3D (`"representation3d"`) |
+
+Catalogue des joints v1 (`"typeJoint"`) : `pivot`, `glissiere`, `ponctuelle`, `appuiPlan`, `rotule`, `encastrement`, `pivotGlissant`, `helicoidale`.
+
+## 7. Validité et historique
+
+- **Ordre** : les entrées se rejouent de haut en bas. Une action ne peut consommer une référence qu'**après** l'action qui l'a produite (sauf `racine`).
+- **Conflit** (fusion) : deux actions qui touchent le même objet avec des effets incompatibles (ex. deux `renommerObjet` différents sur le même objet après divergence).
+- **Compaction** : réécriture manuelle du journal (suppression des actions annulées/écrasées et des objets supprimés). Le journal compacté ouvre par la ligne d'en-tête `fmlog v1` suivie d'une **marque de convergence** :
+
+  ```
+  fmlog v1
+  # convergence 2025-07-01T18:00:00Z par alice (base: 018f3a2e-...)
+  ```
+
+  La marque indique l'estampille de compaction et l'empreinte (hash) du dernier état convergent connu. Toute fusion avec un journal dont l'état précède cette marque doit être signalée à l'utilisateur (CDC §3.4). L'empreinte exacte (algorithme et calcul) sera spécifiée en phase 1.
+
+## 8. Ce que le format garantit
+
+| Garantie | Mécanisme |
+|---|---|
+| Rejeu déterministe (NF-6) | Une seule lecture possible : grammaire stricte, pas d'ambiguïté, ordre total par ligne |
+| Fusion possible | Références globalement uniques (UUID v7), métadonnées par entrée, transactions déplaçables |
+| Auditabilité | Texte lisible, une action par ligne, auteur + estampille partout |
+| Pérennité | Version dans l'en-tête, grammaire parsable par des outils tiers sans notre code |

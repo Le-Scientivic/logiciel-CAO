@@ -206,7 +206,7 @@ Détail différé à un complément de cahier des charges ; exiger dès maintena
 
 | # | Exigence |
 |---|---|
-| NF-1 | Logiciel **open source** (licence à choisir, voir roadmap) |
+| NF-1 | Vocation **open source** ; décision v0.1 : le projet reste **privé, sans licence**, pendant le développement — licence à choisir avant toute publication |
 | NF-2 | Cible desktop prioritaire : **Linux** (Wayland/X11) ; l'architecture doit permettre ensuite un backend sur serveur avec UI distante |
 | NF-3 | **Séparation stricte cœur / UI** : tout le cœur (modèle, historique, fusion, compaction, import) est testable sans UI et sans affichage |
 | NF-4 | **Extensibilité des modes** : ajouter un mode ne doit pas modifier le socle |
@@ -228,7 +228,7 @@ Détail différé à un complément de cahier des charges ; exiger dès maintena
 
 ## 8. Questions ouvertes
 
-1. **Licence** open source : GPL-3.0 (protection) vs MIT/Apache-2.0 (adoption) — décision avant la première version publique.
+1. **Licence open source** : décision prise — le projet reste privé sans licence tant qu'il n'est pas publié ; GPL-3.0 (protection) vs MIT/Apache-2.0 (adoption) restent à trancher avant la première version publique.
 2. **Nom du projet** : « logiciel-CAO » est un nom de dépôt, pas un nom de produit.
 3. Catalogue exact des **actions du journal** (à figer dans `docs/spec-journal.md` en phase 0).
 4. **Bibliothèques de joints standards** (pivot, glissière, appui plan, ponctuelle, rotule, encastrement...) : catalogue à figer pour le schéma cinématique.

@@ -1,0 +1,12 @@
+[package]
+name = "cao-model"
+description = "Modèle de conception du logiciel de CAO fonctionnelle : types fondamentaux"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+uuid = { workspace = true }

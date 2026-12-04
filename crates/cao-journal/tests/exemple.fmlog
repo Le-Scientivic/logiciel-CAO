@@ -1,0 +1,15 @@
+fmlog v1
+# Journal d'exemple : mini diagramme A0, une variante et du cinématique.
+# Utilisé comme fixture de tests (round-trip) et comme documentation vivante
+# du format (docs/spec-journal.md).
+alice@2025-06-01T10:00:00Z creerObjet(racine)("conteneur"):(conteneur-1);
+alice@2025-06-01T10:01:12Z creerObjet(conteneur-1)("bulleA0"):(bulle-1);
+alice@2025-06-01T10:01:30Z creerObjet(conteneur-1)("bulleA0"):(bulle-2);
+alice@2025-06-01T10:03:31Z creerFleche(bulle-1)(bulle-2)("energie"):(fleche-1);
+bob@2025-06-01T11:15:47Z definirChamp(bulle-1)("action")("Transformer l'énergie mécanique"):();
+bob@2025-06-01T11:16:02Z#tx-a7f3 renommerObjet(bulle-2)("Vérin primaire"):();
+bob@2025-06-01T11:16:03Z#tx-a7f3 deplacerObjet(bulle-2)(120.5)(-40):();
+carol@2025-06-02T09:00:00Z creerVariante(bulle-2):(variante-1);
+carol@2025-06-02T09:00:30Z activerVariante(bulle-2)(variante-1):();
+carol@2025-06-02T09:01:00Z creerJoint(conteneur-1)("pivot"):(joint-1);
+carol@2025-06-02T09:02:00Z fixerDistance(joint-1)(150):();

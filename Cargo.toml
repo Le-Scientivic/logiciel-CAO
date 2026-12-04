@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/cao-model", "crates/cao-journal"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+cao-model = { path = "crates/cao-model" }
+uuid = { version = "1", features = ["v7"] }
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"

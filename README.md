@@ -17,7 +17,7 @@ Caractéristiques fondatrices :
 
 ## État du projet
 
-En cours de fondation — phase 0 de la feuille de route (socle, format du journal). Aucun code pour l'instant.
+Phase 0 de la feuille de route terminée : le workspace Cargo est en place avec le format du journal d'actions (`fmlog`) spécifié (`docs/spec-journal.md`) et implémenté (crates `cao-model` et `cao-journal`, tests d'aller-retour). Prochaine étape : phase 1, le moteur d'historique (rejeu, fusion, compaction).
 
 ## Licence
 

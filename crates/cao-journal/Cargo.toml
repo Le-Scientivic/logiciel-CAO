@@ -1,0 +1,13 @@
+[package]
+name = "cao-journal"
+description = "Journal d'actions fmlog : analyse et sérialisation du format de fichier de projet"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cao-model = { workspace = true }
+thiserror = { workspace = true }

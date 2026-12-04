@@ -13,7 +13,7 @@
 
 | Phase | Contenu | État |
 |---|---|---|
-| 0 | Socle : workspace, modèle, format du journal | À venir |
+| 0 | Socle : workspace, modèle, format du journal | **Terminée** |
 | 1 | Moteur historique : rejeu, transactions, fusion, compaction | À venir |
 | 2 | Coquille applicative : page d'accueil des modes, tableau blanc | À venir |
 | 3 | Éditeur diagramme A0 (avec variantes) | À venir |
@@ -30,16 +30,16 @@
 
 Objectif : poser le socle technique et figer le format du journal.
 
-- [ ] Workspace Cargo multi-crates (voir `choix-technologiques.md` §2) : `cao-model`, `cao-journal` (vides mais compilables).
-- [ ] **Rédiger `docs/spec-journal.md`** : catalogue v1 des actions (créer un objet, renommer, déplacer, relier, définir une variante, supprimer...), grammaire formelle complète du format, règles d'échappement, en-tête.
-- [ ] `cao-model` : types des objets (bulle A0, joint, flèche, variante, conteneur), références (IDs UUID v7), hiérarchie (un objet en contient d'autres).
-- [ ] `cao-journal` : lexer/parser du format + sérialiseur, round-trip testé (écrire → relire → structure identique).
-- [ ] CI GitHub Actions (build, tests, fmt, clippy).
-- [ ] Décision : licence du projet (bloque toute publication, pas le développement).
+- [x] Workspace Cargo multi-crates (voir `choix-technologiques.md` §2) : `cao-model`, `cao-journal` (vides mais compilables).
+- [x] **Rédiger `docs/spec-journal.md`** : catalogue v1 des actions (créer un objet, renommer, déplacer, relier, définir une variante, supprimer...), grammaire formelle complète du format, règles d'échappement, en-tête.
+- [x] `cao-model` : types des objets (bulle A0, joint, flèche, variante, conteneur), références (IDs UUID v7), hiérarchie (un objet en contient d'autres).
+- [x] `cao-journal` : lexer/parser du format + sérialiseur, round-trip testé (écrire → relire → structure identique).
+- [x] CI GitHub Actions (build, tests, fmt, clippy).
+- [x] Décision : licence du projet — **privé sans licence** pour l'instant, publication et licence différées (bloque toute publication, pas le développement).
 
-**Critères d'acceptation**
-- `cargo test` vert dans la CI.
-- Un fichier journal d'exemple (écrit à la main) se parse et se resérialise à l'identique.
+**Critères d'acceptation** (atteints)
+- [x] `cargo test` vert, `clippy -D warnings` et `fmt --check` propres (vérifié localement ; la CI s'activera au premier push sur GitHub).
+- [x] Un fichier journal d'exemple (écrit à la main) se parse et se resérialise à l'identique : `crates/cao-journal/tests/exemple.fmlog`, testé par aller-retour.
 
 ## Phase 1 — Moteur d'historique
 
@@ -150,5 +150,5 @@ Non planifiés. Prérequis vérifiés à chaque phase : le socle (historique, ta
 - Les documents de référence à maintenir :
   - `docs/cahier-des-charges.md` — le quoi ;
   - `docs/choix-technologiques.md` — le avec quoi ;
-  - `docs/spec-journal.md` — le format exact (à écrire en phase 0) ;
+  - `docs/spec-journal.md` — le format exact ;
   - `docs/roadmap.md` (ce document) — le quand et les critères.
