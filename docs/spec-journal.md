@@ -98,7 +98,9 @@ Chaque entrée porte obligatoirement :
 
 Types d'objets v1 (`"typeObjet"`) : `conteneur` (tableau blanc / projet), `bulleA0`, `fleche`, `variante`, `joint`, `trait`, `point`, `representation3d`.
 
-Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnergie`, `contrainteConfiguration`, `contrainteReglage`, `contrainteExploitation`, `elementRealisateur`, `titre`.
+Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnergie`, `contrainteConfiguration`, `contrainteReglage`, `contrainteExploitation`, `elementRealisateur`, `titre`, `nature`.
+
+Champ `nature` (décision v0.4) : la nature d'un conteneur, qui détermine l'éditeur avec lequel on l'édite — vide/absent = diagramme A0 (défaut) ; `schemaCinematique` = schéma de joints ; `sousSchema` = sous-schéma cinématique (joints, traits, points) ; `representation3d` = représentation 3D réservée (phase 6). C'est une convention d'application historisée comme les autres champs, donc fusionnable et compactable sans règle dédiée.
 
 ### 6.2 Diagramme A0
 

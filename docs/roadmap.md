@@ -17,7 +17,7 @@
 | 1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
 | 2 | Coquille applicative : page d'accueil des modes, tableau blanc | **Terminée** (interface à valider à la main) |
 | 3 | Éditeur diagramme A0 (avec variantes) | **Terminée** (interface à valider à la main) |
-| 4 | Éditeur schéma cinématique (avec variantes) | À venir |
+| 4 | Éditeur schéma cinématique (avec variantes) | **Terminée** (interface à valider à la main) |
 | 5 | Synchronisation type git (push/pull + fusion assistée) | À venir |
 | 6 | Visualiseur 3D : schéma cinématique 3D, joints réalisés en 3D | À venir |
 | 7 | Import externe + intégration de résultats de simulation | À venir |
@@ -88,16 +88,16 @@ Objectif : l'analyse fonctionnelle descendante complète.
 
 Objectif : la conception cinématique 2D/3D, imbriquée dans l'A0.
 
-- [ ] Depuis le bouton `+` de l'élément réalisateur : création d'un schéma cinématique.
-- [ ] Catalogue de joints standards (pivot, glissière, ponctuelle, appui plan, rotule, encastrement, hélicoïdale, pivot glissant) — à figer dans `docs/spec-journal.md`.
-- [ ] Création et liaison de joints ; **notion de distance** (échelle métrique du schéma).
-- [ ] Imbrication : clic sur un joint = entrer dedans ; joint vide → choix « sous-schéma cinématique » ou « représentation 3D » (la représentation 3D est un objet réservé, rempli en phase 6).
-- [ ] Traits = pièces à interfacer ; points entre les traits pour réaliser la liaison.
-- [ ] Variantes de schémas (flèches, titre, compteur « Schéma 1/8 »).
+- [x] Depuis le bouton `+` de l'élément réalisateur : création d'un **schéma cinématique** (aux côtés de l'objet de CAO). Décision v0.4 : la nature d'un conteneur est portée par le champ `nature` (spec-journal §6.1), historisée et fusionnable comme tout champ.
+- [x] Catalogue de joints standards (pivot, glissière, ponctuelle, appui plan, rotule, encastrement, hélicoïdale, pivot glissant) — figé dans `docs/spec-journal.md` §6.4 ; liste déroulante dans la barre d'outils, création par bouton ou double-clic sur le fond.
+- [x] Création et liaison de joints (outil « Relier », liaisons non orientées) ; **notion de distance** en millimètres, éditable dans l'inspecteur du joint (`fixerDistance`).
+- [x] Imbrication : double-clic sur un joint = entrer dedans (dans sa réalisation) ; joint vide → choix dans l'inspecteur : « sous-schéma cinématique » ou « représentation 3D » (objet réservé, rempli en phase 6).
+- [x] Traits = pièces à interfacer (outil « Tracer », glissement sur le fond, plan xy) ; points entre les traits pour réaliser la liaison (outil « Point » : deux traits cliqués, puis double-clic pour placer). Limitation v1 : traits et points figés (aucune action de modification dans le cœur — à ajouter au format si le besoin se confirme).
+- [x] Variantes de schémas (flèches ‹ ›, titre, compteur — socle transverse réutilisé, testé sur un schéma).
 
-**Critères d'acceptation**
-- Cas d'école : un appui plan réalisé comme 3 appuis ponctuels dans un sous-schéma, avec une variante alternative.
-- Navigation complète A0 → schéma → joint → sous-schéma → retour, sans perte.
+**Critères d'acceptation** (atteints)
+- [x] Cas d'école : un appui plan réalisé comme 3 appuis ponctuels dans un sous-schéma (avec traits et point de liaison), variantes testées — `app/cao-desktop/tests/editeur_cinematique.rs`.
+- [x] Navigation complète A0 → schéma → joint → sous-schéma → retour, sans perte (test dédié + persistance fermer/rouvrir).
 
 ## Phase 5 — Synchronisation type git
 
