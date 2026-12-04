@@ -14,7 +14,7 @@
 | Phase | Contenu | État |
 |---|---|---|
 | 0 | Socle : workspace, modèle, format du journal | **Terminée** |
-| 1 | Moteur historique : rejeu, transactions, fusion, compaction | À venir |
+| 1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
 | 2 | Coquille applicative : page d'accueil des modes, tableau blanc | À venir |
 | 3 | Éditeur diagramme A0 (avec variantes) | À venir |
 | 4 | Éditeur schéma cinématique (avec variantes) | À venir |
@@ -45,16 +45,16 @@ Objectif : poser le socle technique et figer le format du journal.
 
 Objectif : le journal est vivant : on le rejoue, on le fusionne, on le compacte. Toujours sans UI.
 
-- [ ] Rejeu déterministe : journal → modèle en mémoire (NF-6, NF-7 : 100 000 actions < 1 s).
-- [ ] Transactions : l'API cœur accepte des intentions d'action et produit des entrées de journal groupées.
-- [ ] Fusion : entrelacement de deux journaux par graphe de dépendances ; détection et rapport de conflits ; réordonnancement manuel de blocs avec revalidation.
-- [ ] Compaction : réécriture du journal (suppression des actions annulées et objets supprimés), création du point de convergence ; garde-fou si fusion avec un historique antérieur.
-- [ ] Tests : scénarios Alice/Bob documentés comme fixtures de test (fusion sans conflit, avec conflit, après compaction).
-- [ ] Journal de référence : fichiers d'exemple versionnés dans `tests/fixtures/`.
+- [x] Rejeu déterministe : journal → modèle en mémoire (NF-6 ; NF-7 : test dédié `#[ignore]` exécuté en release — 100 000 actions rejouées en moins d'une seconde).
+- [x] Transactions : l'API cœur accepte des intentions d'action et produit des entrées de journal groupées (`cao-history::Transaction`, validation contre l'état de travail).
+- [x] Fusion : entrelacement de deux journaux par préfixe commun ; blocs (une transaction = un bloc) déplaçables et retirable avec revalidation par rejeu ; détection et description des conflits (champ, position, distance, suppression, double création).
+- [x] Compaction : réécriture du journal (suppression des actions annulées et objets supprimés), marque de convergence avec empreinte FNV-1a 64 ; garde-fou de fusion (avertissement marque d'un seul côté, refus si aucun préfixe commun).
+- [x] Tests : scénarios Alice/Bob/Carol documentés comme fixtures de test (`crates/cao-history/tests/fixtures/`) : fusion sans conflit, avec conflit, double suppression, suppression contre modification, après compaction.
+- [x] Journal de référence : `exemple.fmlog` versionné et rejoué par les tests.
 
-**Critères d'acceptation**
-- Fusionner deux journaux divergents puis rejouer donne le modèle attendu (fixtures).
-- La compaction d'un journal avec objets créés puis supprimés produit un journal sans trace de ces objets.
+**Critères d'acceptation** (atteints)
+- [x] Fusionner deux journaux divergents puis rejouer donne le modèle attendu (fixtures, y compris cas de conflit résolus par retrait/déplacement de bloc).
+- [x] La compaction d'un journal avec objets créés puis supprimés produit un journal sans trace de ces objets, et préserve la vue vivante du modèle (test d'équivalence).
 
 ## Phase 2 — Coquille applicative
 

@@ -150,16 +150,13 @@ impl TypeObjet {
 }
 
 /// Objet du modèle, tel que reconstruit par le rejeu du journal.
-///
-/// Version minimale de la phase 0 : le rejeu (phase 1) complètera la
-/// sémantique (champs, positions, liaisons).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Objet {
     /// Référence unique, jamais réutilisée.
     pub id: Ref,
     /// Type de l'objet.
     pub type_objet: TypeObjet,
-    /// Conteneur parent, `None` pour l'objet racine.
+    /// Conteneur parent, `None` pour un objet de premier niveau.
     pub parent: Option<Ref>,
     /// Nom affichable.
     pub nom: Option<String>,

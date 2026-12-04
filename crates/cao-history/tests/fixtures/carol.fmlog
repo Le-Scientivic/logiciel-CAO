@@ -1,0 +1,7 @@
+fmlog v1
+# État partagé par Alice, Bob et Carol avant divergence.
+alice@2025-06-01T10:00:00Z creerObjet(racine)("conteneur"):(projet-1);
+alice@2025-06-01T10:01:00Z creerObjet(projet-1)("bulleA0"):(bulle-1);
+alice@2025-06-01T10:02:00Z creerObjet(projet-1)("bulleA0"):(bulle-2);
+# Carol : renomme aussi la bulle 1 (conflit avec Alice).
+carol@2025-06-01T14:00:00Z#tx-c1 renommerObjet(bulle-1)("Moteur"):();

@@ -1,0 +1,21 @@
+fmlog v1
+# Journal riche : diagramme A0, variante, cinématique, réalisation.
+alice@2025-06-01T10:00:00Z creerObjet(racine)("conteneur"):(projet-1);
+alice@2025-06-01T10:01:00Z creerObjet(projet-1)("bulleA0"):(bulle-1);
+alice@2025-06-01T10:02:00Z creerObjet(projet-1)("bulleA0"):(bulle-2);
+alice@2025-06-01T10:03:00Z creerFleche(bulle-1)(bulle-2)("energie"):(fleche-1);
+alice@2025-06-01T10:04:00Z creerFleche(bulle-2)(bulle-1)("energie"):(fleche-2);
+alice@2025-06-01T10:05:00Z relierFleches(fleche-1)(fleche-2):();
+alice@2025-06-01T10:06:00Z definirChamp(bulle-1)("contrainteEnergie")("220 V triphasé"):();
+alice@2025-06-01T10:07:00Z renommerObjet(bulle-1)("Pompe hydraulique"):();
+alice@2025-06-01T10:08:00Z deplacerObjet(bulle-1)(120.5)(-40):();
+alice@2025-06-01T10:09:00Z creerVariante(bulle-1):(variante-1);
+alice@2025-06-01T10:10:00Z activerVariante(bulle-1)(variante-1):();
+alice@2025-06-01T10:11:00Z creerJoint(projet-1)("pivot"):(joint-1);
+alice@2025-06-01T10:12:00Z creerJoint(projet-1)("appuiPlan"):(joint-2);
+alice@2025-06-01T10:13:00Z relierJoints(joint-1)(joint-2):();
+alice@2025-06-01T10:14:00Z fixerDistance(joint-1)(joint-2)(150):();
+alice@2025-06-01T10:15:00Z definirRealisation(joint-2)("sousSchema"):(sous-schema-1);
+alice@2025-06-01T10:16:00Z creerTrait(sous-schema-1)(0)(0)(0)(100)(0)(0):(trait-1);
+alice@2025-06-01T10:17:00Z creerTrait(sous-schema-1)(0)(50)(0)(100)(50)(0):(trait-2);
+alice@2025-06-01T10:18:00Z creerPoint(trait-1)(trait-2)(50)(25)(0):(point-1);

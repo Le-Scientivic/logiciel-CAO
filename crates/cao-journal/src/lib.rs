@@ -38,12 +38,28 @@ pub struct Entree {
     pub action: Action,
 }
 
+/// Marque de convergence posée par une compaction (spec-journal §7) :
+/// mémorise quand et par qui le journal a été compacté, et l'empreinte
+/// de l'état convergé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarqueConvergence {
+    /// Estampille RFC 3339 de la compaction.
+    pub estampille: String,
+    /// Auteur ayant déclenché la compaction.
+    pub auteur: String,
+    /// Empreinte FNV-1a 64 bits du journal compacté sérialisé
+    /// (marque exclue).
+    pub empreinte: u64,
+}
+
 /// Journal complet : version du format + entrées, dans l'ordre de rejeu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Journal {
     /// Version du format (spec-journal §2). Seule la version 1 est
     /// actuellement définie.
     pub version: u32,
+    /// Marque de convergence de la dernière compaction, le cas échéant.
+    pub marque_convergence: Option<MarqueConvergence>,
     /// Entrées du journal, dans l'ordre du fichier.
     pub entrees: Vec<Entree>,
 }
@@ -134,12 +150,21 @@ impl Journal {
     /// être une entrée complète.
     pub fn analyser(texte: &str) -> Result<Self, ErreurAnalyse> {
         let mut version: Option<u32> = None;
+        let mut marque_convergence: Option<MarqueConvergence> = None;
         let mut entrees = Vec::new();
 
         for (index, brute) in texte.lines().enumerate() {
             let numero = index + 1;
             let ligne = brute.trim_matches(est_espace);
-            if ligne.is_empty() || ligne.starts_with('#') {
+            if ligne.is_empty() {
+                continue;
+            }
+            if ligne.starts_with('#') {
+                if version.is_some() && marque_convergence.is_none() {
+                    if let Some(corps) = ligne.strip_prefix("# convergence ") {
+                        marque_convergence = Some(analyser_marque(corps, numero)?);
+                    }
+                }
                 continue;
             }
             if version.is_none() {
@@ -155,7 +180,11 @@ impl Journal {
                 "en-tête manquant : la première ligne doit être 'fmlog v1'",
             )
         })?;
-        Ok(Self { version, entrees })
+        Ok(Self {
+            version,
+            marque_convergence,
+            entrees,
+        })
     }
 
     /// Sérialise le journal en texte `fmlog` (une entrée par ligne,
@@ -168,6 +197,12 @@ impl Journal {
         sortie.push_str("fmlog v");
         sortie.push_str(&self.version.to_string());
         sortie.push('\n');
+        if let Some(marque) = &self.marque_convergence {
+            sortie.push_str(&format!(
+                "# convergence {} {} empreinte={:016x}\n",
+                marque.estampille, marque.auteur, marque.empreinte
+            ));
+        }
         for entree in &self.entrees {
             sortie.push_str(&entree.auteur);
             sortie.push('@');
@@ -183,11 +218,19 @@ impl Journal {
                 ecrire_valeur(&mut sortie, argument);
                 sortie.push(')');
             }
+            // Forme canonique : une paire vide dénote une liste vide
+            // (spec-journal §3).
+            if entree.action.arguments.is_empty() {
+                sortie.push_str("()");
+            }
             sortie.push(':');
             for resultat in &entree.action.sorties {
                 sortie.push('(');
                 ecrire_valeur(&mut sortie, resultat);
                 sortie.push(')');
+            }
+            if entree.action.sorties.is_empty() {
+                sortie.push_str("()");
             }
             sortie.push_str(";\n");
         }
@@ -217,6 +260,32 @@ fn analyser_en_tete(ligne: &str, numero: usize) -> Result<u32, ErreurAnalyse> {
         ));
     }
     Ok(version)
+}
+
+fn analyser_marque(corps: &str, numero: usize) -> Result<MarqueConvergence, ErreurAnalyse> {
+    let mut parties = corps.split_whitespace();
+    let estampille = parties
+        .next()
+        .ok_or_else(|| erreur(numero, "marque de convergence : estampille manquante"))?;
+    let auteur = parties
+        .next()
+        .ok_or_else(|| erreur(numero, "marque de convergence : auteur manquant"))?;
+    let empreinte_texte = parties
+        .next()
+        .ok_or_else(|| erreur(numero, "marque de convergence : empreinte manquante"))?;
+    let hexa = empreinte_texte
+        .strip_prefix("empreinte=")
+        .ok_or_else(|| erreur(numero, "marque de convergence : 'empreinte=<hexa>' attendu"))?;
+    let empreinte = u64::from_str_radix(hexa, 16)
+        .map_err(|_| erreur(numero, "marque de convergence : empreinte invalide"))?;
+    if parties.next().is_some() {
+        return Err(erreur(numero, "marque de convergence : contenu en trop"));
+    }
+    Ok(MarqueConvergence {
+        estampille: estampille.into(),
+        auteur: auteur.into(),
+        empreinte,
+    })
 }
 
 fn analyser_entree(ligne: &str, numero: usize) -> Result<Entree, ErreurAnalyse> {

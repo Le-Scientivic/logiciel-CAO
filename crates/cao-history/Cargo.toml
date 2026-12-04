@@ -1,0 +1,16 @@
+[package]
+name = "cao-history"
+description = "Moteur d'historique : rejeu du journal, transactions, fusion multi-utilisateurs, compaction"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cao-model = { workspace = true }
+cao-journal = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }

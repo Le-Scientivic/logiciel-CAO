@@ -127,18 +127,27 @@ Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnerg
 
 Catalogue des joints v1 (`"typeJoint"`) : `pivot`, `glissiere`, `ponctuelle`, `appuiPlan`, `rotule`, `encastrement`, `pivotGlissant`, `helicoidale`.
 
+### 6.5 Règles de rejeu (v1)
+
+- `creerObjet` ne crée que les types `conteneur` et `bulleA0` ; les autres types passent par leurs actions dédiées (`creerJoint`, `creerFleche`, `creerTrait`, `creerPoint`, `creerVariante`, `definirRealisation`).
+- Une référence produite en sortie doit être neuve : jamais utilisée avant, y compris pour un objet supprimé.
+- `supprimerObjet` supprime **en cascade** tous les descendants de l'objet visé.
+- `relierFleches` exige deux flèches vivantes distinctes de même type, pas déjà reliées ; `relierJoints` de même pour deux joints vivants distincts.
+- `fixerDistance` exige une distance positive ou nulle ; la paire est non ordonnée (la dernière écriture gagne).
+- Les noms de champs de `definirChamp` sont libres (extensibilité) ; les champs internes du moteur réservent le préfixe `~` (ex. `~realisation`, `~varianteActive`).
+
 ## 7. Validité et historique
 
 - **Ordre** : les entrées se rejouent de haut en bas. Une action ne peut consommer une référence qu'**après** l'action qui l'a produite (sauf `racine`).
 - **Conflit** (fusion) : deux actions qui touchent le même objet avec des effets incompatibles (ex. deux `renommerObjet` différents sur le même objet après divergence).
-- **Compaction** : réécriture manuelle du journal (suppression des actions annulées/écrasées et des objets supprimés). Le journal compacté ouvre par la ligne d'en-tête `fmlog v1` suivie d'une **marque de convergence** :
+- **Compaction** : réécriture manuelle du journal (suppression des actions annulées/écrasées et des objets supprimés). Le journal compacté ouvre par l'en-tête `fmlog v1` suivi d'une **marque de convergence** :
 
   ```
   fmlog v1
-  # convergence 2025-07-01T18:00:00Z par alice (base: 018f3a2e-...)
+  # convergence 2025-07-01T18:00:00Z alice empreinte=0149f2a3c0de1b2e
   ```
 
-  La marque indique l'estampille de compaction et l'empreinte (hash) du dernier état convergent connu. Toute fusion avec un journal dont l'état précède cette marque doit être signalée à l'utilisateur (CDC §3.4). L'empreinte exacte (algorithme et calcul) sera spécifiée en phase 1.
+  La marque porte l'estampille de compaction, son auteur, et l'empreinte du journal compacté : **FNV-1a 64 bits** (hexadécimal, 16 chiffres) du texte sérialisé du journal compacté, marque exclue. Elle identifie le point de convergence. Lors d'une fusion, l'application signale à l'utilisateur un historique antérieur à une compaction (CDC §3.4) : préfixe commun vide (refus explicite), ou marque présente d'un seul côté (avertissement).
 
 ## 8. Ce que le format garantit
 

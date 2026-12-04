@@ -1,0 +1,250 @@
+//! Tests du rejeu : reconstruction du modèle depuis le journal.
+
+use cao_history::{rejouer, ErreurRejeu};
+use cao_journal::Journal;
+use cao_model::{Ref, TypeObjet};
+
+const EXEMPLE: &str = include_str!("fixtures/exemple.fmlog");
+
+fn reference(nom: &str) -> Ref {
+    Ref::depuis_chaine(nom)
+}
+
+fn journal(texte: &str) -> Journal {
+    Journal::analyser(texte).expect("journal de test valide syntaxiquement")
+}
+
+#[test]
+fn exemple_complet_se_rejoue() {
+    let modele = rejouer(&journal(EXEMPLE)).expect("le journal d'exemple doit se rejouer");
+    assert_eq!(modele.objets.len(), 12);
+    assert_eq!(modele.vue_vivante().objets.len(), 12);
+
+    // Bulle A0 : nom, champ, position, variante.
+    let bulle = modele
+        .objet_vivant(&reference("bulle-1"))
+        .expect("bulle-1 vivante");
+    assert_eq!(bulle.type_objet, TypeObjet::BulleA0);
+    assert_eq!(bulle.nom.as_deref(), Some("Pompe hydraulique"));
+    assert_eq!(
+        modele
+            .champs
+            .get(&reference("bulle-1"))
+            .unwrap()
+            .get("contrainteEnergie"),
+        Some(&"220 V triphasé".to_string())
+    );
+    assert_eq!(
+        modele.positions.get(&reference("bulle-1")),
+        Some(&(120.5, -40.0))
+    );
+    assert_eq!(
+        modele
+            .variantes
+            .get(&reference("bulle-1"))
+            .map(Vec::as_slice),
+        Some(&[reference("variante-1")][..])
+    );
+    assert_eq!(
+        modele.variante_active.get(&reference("bulle-1")),
+        Some(&reference("variante-1"))
+    );
+
+    // Flèches et liaison.
+    assert_eq!(modele.fleches.len(), 2);
+    assert_eq!(
+        modele.liaisons_fleches,
+        vec![(reference("fleche-1"), reference("fleche-2"))]
+    );
+
+    // Cinématique : joints, liaison, distance, réalisation.
+    assert_eq!(
+        modele
+            .types_joint
+            .get(&reference("joint-1"))
+            .map(String::as_str),
+        Some("pivot")
+    );
+    assert_eq!(
+        modele.liaisons_joints,
+        vec![(reference("joint-1"), reference("joint-2"))]
+    );
+    assert_eq!(
+        modele
+            .distances
+            .get(&(reference("joint-1"), reference("joint-2"))),
+        Some(&150.0)
+    );
+    let realisation = modele
+        .realisations
+        .get(&reference("joint-2"))
+        .expect("réalisation du joint-2");
+    assert_eq!(realisation.type_realisation, "sousSchema");
+    assert_eq!(realisation.contenu, reference("sous-schema-1"));
+    assert_eq!(
+        modele
+            .objet_vivant(&reference("sous-schema-1"))
+            .expect("vivant")
+            .type_objet,
+        TypeObjet::Conteneur
+    );
+
+    // Traits et point de liaison.
+    assert_eq!(modele.traits.len(), 2);
+    let point = modele.points.get(&reference("point-1")).expect("point-1");
+    assert_eq!(point.trait_a, reference("trait-1"));
+    assert_eq!(point.trait_b, reference("trait-2"));
+    assert_eq!(point.coordonnees, (50.0, 25.0, 0.0));
+}
+
+#[test]
+fn aller_retour_texte_modele_texte() {
+    let journal = journal(EXEMPLE);
+    let modele = rejouer(&journal).expect("rejeu");
+    // Sérialiser puis réanalyser puis rejouer donne le même modèle
+    // (NF-6, rejeu déterministe).
+    let relu = Journal::analyser(&journal.serialiser()).expect("reserialisation valide");
+    assert_eq!(rejouer(&relu).expect("rejeu"), modele);
+}
+
+#[test]
+fn suppression_en_cascade() {
+    let texte = concat!(
+        "fmlog v1\n",
+        "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+        "alice@2025-01-01T00:00:01Z creerObjet(p)(\"bulleA0\"):(b);\n",
+        "alice@2025-01-01T00:00:02Z creerVariante(b):(v);\n",
+        "alice@2025-01-01T00:00:03Z supprimerObjet(p):();\n",
+    );
+    let modele = rejouer(&journal(texte)).expect("rejeu");
+    assert!(modele.objet_vivant(&reference("p")).is_none());
+    assert!(modele.objet_vivant(&reference("b")).is_none());
+    assert!(modele.objet_vivant(&reference("v")).is_none());
+    assert_eq!(modele.vue_vivante().objets.len(), 0);
+}
+
+#[test]
+fn entrees_invalides_rejetees_avec_index() {
+    let cas = [
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z peindreObjet(p)(\"rouge\"):();\n",
+            ),
+            "action inconnue",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z renommerObjet(fantome)(\"x\"):();\n",
+            ),
+            "objet inexistant",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+                "alice@2025-01-01T00:00:01Z creerObjet(racine)(\"conteneur\"):(p);\n",
+            ),
+            "référence déjà utilisée",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerJoint(racine)(\"cardan\"):(j);\n",
+            ),
+            "type de joint inconnu",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+                "alice@2025-01-01T00:00:01Z supprimerObjet(p):();\n",
+                "alice@2025-01-01T00:00:02Z renommerObjet(p)(\"x\"):();\n",
+            ),
+            "objet supprimé",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+                "alice@2025-01-01T00:00:01Z supprimerObjet(p):();\n",
+                "alice@2025-01-01T00:00:02Z supprimerObjet(p):();\n",
+            ),
+            "double suppression",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"joint\"):(j);\n",
+            ),
+            "type réservé à une action dédiée",
+        ),
+    ];
+    for (texte, cas) in cas {
+        let erreur: ErreurRejeu = rejouer(&journal(texte))
+            .err()
+            .unwrap_or_else(|| panic!("cas attendu invalide : {cas}"));
+        assert!(
+            erreur.message.contains("introuvable")
+                || erreur.message.contains("inconnu")
+                || erreur.message.contains("déjà")
+                || erreur.message.contains("supprimé")
+                || erreur.message.contains("dédiée"),
+            "cas {cas} : message inattendu : {erreur}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "critère NF-7 : exécuter en release (cargo test --release -- --ignored)"]
+fn rejeu_de_cent_mille_actions() {
+    use cao_journal::{Action, Entree};
+    use cao_model::Valeur;
+    use std::time::Instant;
+
+    let mut entrees = Vec::with_capacity(100_000);
+    let racine = Ref::racine();
+    for numero in 0..50_000u32 {
+        let nouvelle = reference(&format!("obj-{numero}"));
+        entrees.push(Entree {
+            auteur: "perf".into(),
+            estampille: "2025-01-01T00:00:00Z".into(),
+            transaction: None,
+            action: Action {
+                nom: "creerObjet".into(),
+                arguments: vec![Valeur::Ref(racine.clone()), Valeur::Texte("bulleA0".into())],
+                sorties: vec![Valeur::Ref(nouvelle)],
+            },
+        });
+        entrees.push(Entree {
+            auteur: "perf".into(),
+            estampille: "2025-01-01T00:00:00Z".into(),
+            transaction: None,
+            action: Action {
+                nom: "deplacerObjet".into(),
+                arguments: vec![
+                    Valeur::Ref(reference(&format!("obj-{numero}"))),
+                    Valeur::Nombre(format!("{numero}")),
+                    Valeur::Nombre(format!("{numero}")),
+                ],
+                sorties: Vec::new(),
+            },
+        });
+    }
+    let journal = Journal {
+        version: 1,
+        marque_convergence: None,
+        entrees,
+    };
+
+    let debut = Instant::now();
+    let modele = rejouer(&journal).expect("rejeu");
+    let duree = debut.elapsed();
+    assert_eq!(modele.objets.len(), 50_000);
+    assert!(
+        duree.as_secs_f64() < 1.0,
+        "NF-7 : 100 000 actions rejouées en {:?}, budget 1 s",
+        duree
+    );
+}

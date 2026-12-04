@@ -1,0 +1,154 @@
+//! Tests des transactions : émission d'actions validées et groupées.
+
+use cao_history::{rejouer, Modele, Transaction};
+use cao_journal::Journal;
+use cao_model::{Ref, TypeObjet};
+
+fn reference(nom: &str) -> Ref {
+    Ref::depuis_chaine(nom)
+}
+
+fn journal_des(entrees: &[cao_journal::Entree]) -> Journal {
+    Journal {
+        version: 1,
+        marque_convergence: None,
+        entrees: entrees.to_vec(),
+    }
+}
+
+#[test]
+fn une_transaction_construit_un_etat_complet() {
+    let mut transaction = Transaction::nouvelle("alice", &Modele::default());
+
+    let projet = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("création du projet");
+    let pompe = transaction
+        .creer_objet(&projet, TypeObjet::BulleA0)
+        .expect("création de la pompe");
+    let filtre = transaction
+        .creer_objet(&projet, TypeObjet::BulleA0)
+        .expect("création du filtre");
+    let fleche = transaction
+        .creer_fleche(&pompe, &filtre, "energie")
+        .expect("création du flux");
+    transaction
+        .relier_fleches(&fleche, &fleche)
+        .expect_err("une flèche ne se relie pas à elle-même");
+    transaction
+        .renommer_objet(&pompe, "Pompe hydraulique")
+        .expect("renommage");
+    transaction
+        .definir_champ(&pompe, "contrainteEnergie", "220 V triphasé")
+        .expect("champ");
+    transaction
+        .deplacer_objet(&pompe, 10.0, -4.5)
+        .expect("déplacement");
+    let variante = transaction.creer_variante(&pompe).expect("variante");
+    transaction
+        .activer_variante(&pompe, &variante)
+        .expect("activation");
+    let joint = transaction.creer_joint(&projet, "pivot").expect("joint");
+    let appui = transaction
+        .creer_joint(&projet, "appuiPlan")
+        .expect("appui plan");
+    transaction.relier_joints(&joint, &appui).expect("liaison");
+    transaction
+        .fixer_distance(&joint, &appui, 150.0)
+        .expect("distance");
+    let sous_schema = transaction
+        .definir_realisation(&appui, "sousSchema")
+        .expect("réalisation");
+    let trait_a = transaction
+        .creer_trait(&sous_schema, (0.0, 0.0, 0.0), (100.0, 0.0, 0.0))
+        .expect("trait");
+    let trait_b = transaction
+        .creer_trait(&sous_schema, (0.0, 50.0, 0.0), (100.0, 50.0, 0.0))
+        .expect("trait");
+    transaction
+        .creer_point(&trait_a, &trait_b, (50.0, 25.0, 0.0))
+        .expect("point");
+
+    assert!(!transaction.est_vide());
+    let entrees = transaction.entrees();
+    assert!(entrees
+        .iter()
+        .all(|entree| entree.transaction.as_deref() == Some(transaction.identifiant())));
+    assert!(entrees.iter().all(|entree| entree.auteur == "alice"));
+
+    // Les entrées se rejouent : la transaction a construit un vrai état.
+    let modele = rejouer(&journal_des(&entrees)).expect("rejeu");
+    let pompe = modele.objet_vivant(&pompe).expect("pompe vivante");
+    assert_eq!(pompe.nom.as_deref(), Some("Pompe hydraulique"));
+    assert_eq!(modele.fleches.len(), 1);
+    assert_eq!(modele.liaisons_joints.len(), 1);
+    assert_eq!(modele.points.len(), 1);
+    assert_eq!(
+        modele
+            .variantes
+            .get(&pompe.id)
+            .map(Vec::as_slice)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn les_actions_dune_transaction_se_voient_entre_elles() {
+    let mut transaction = Transaction::nouvelle("alice", &Modele::default());
+    let projet = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("projet");
+    // Créer puis renommer dans la même transaction : la validation
+    // intermédiaire voit l'objet fraîchement créé.
+    let bulle = transaction
+        .creer_objet(&projet, TypeObjet::BulleA0)
+        .expect("bulle");
+    transaction
+        .renommer_objet(&bulle, "Nouvelle bulle")
+        .expect("renommage immédiat");
+}
+
+#[test]
+fn suppression_en_cascade_depuis_une_transaction() {
+    let mut transaction = Transaction::nouvelle("alice", &Modele::default());
+    let projet = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("projet");
+    let bulle = transaction
+        .creer_objet(&projet, TypeObjet::BulleA0)
+        .expect("bulle");
+    transaction.creer_variante(&bulle).expect("variante");
+    transaction.supprimer_objet(&projet).expect("suppression");
+
+    let modele = rejouer(&journal_des(&transaction.entrees())).expect("rejeu");
+    assert!(modele.objet_vivant(&projet).is_none());
+    assert!(modele.objet_vivant(&bulle).is_none());
+    assert_eq!(modele.vue_vivante().objets.len(), 0);
+}
+
+#[test]
+fn actions_invalides_refusees() {
+    let mut transaction = Transaction::nouvelle("alice", &Modele::default());
+    let errante = reference("fantome");
+    let erreur = transaction.creer_objet(&errante, TypeObjet::BulleA0);
+    assert!(erreur.is_err(), "création dans un conteneur inexistant");
+    assert!(transaction.est_vide(), "rien n'est émis en cas d'échec");
+
+    let erreur = transaction.creer_joint(&Ref::racine(), "cardan");
+    assert!(erreur.is_err(), "joint hors catalogue");
+
+    let projet = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("projet");
+    let erreur = transaction.creer_objet(&projet, TypeObjet::Joint);
+    assert!(erreur.is_err(), "type réservé à une action dédiée");
+}
+
+#[test]
+fn transaction_vide_ne_produit_rien() {
+    let transaction = Transaction::nouvelle("bob", &Modele::default());
+    assert!(transaction.est_vide());
+    assert!(transaction.entrees().is_empty());
+}

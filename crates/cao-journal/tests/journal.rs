@@ -167,3 +167,55 @@ fn en_tete_manquante_rapporte_ligne_zero() {
     assert_eq!(erreur.ligne, 0);
     assert!(erreur.message.contains("en-tête"));
 }
+
+#[test]
+fn marque_de_convergence_preservee_par_aller_retour() {
+    let brut = concat!(
+        "fmlog v1\n",
+        "# convergence 2025-07-01T18:00:00Z alice empreinte=0149f2a3c0de1b2e\n",
+        "alice@2025-06-01T10:00:00Z creerObjet(racine)(\"conteneur\"):(conteneur-1);\n",
+    );
+    let journal = Journal::analyser(brut).expect("la marque doit être acceptée");
+    let marque = journal
+        .marque_convergence
+        .as_ref()
+        .expect("marque attendue");
+    assert_eq!(marque.estampille, "2025-07-01T18:00:00Z");
+    assert_eq!(marque.auteur, "alice");
+    assert_eq!(marque.empreinte, 0x0149_f2a3_c0de_1b2e);
+
+    let relu = Journal::analyser(&journal.serialiser()).expect("reserialisation valide");
+    assert_eq!(journal, relu, "aller-retour avec marque de convergence");
+    assert!(journal
+        .serialiser()
+        .contains("# convergence 2025-07-01T18:00:00Z alice empreinte=0149f2a3c0de1b2e"));
+}
+
+#[test]
+fn marque_de_convergence_mal_formee_rejetee() {
+    let cas = [
+        ("fmlog v1\n# convergence bob\n", "estampille manquante"),
+        (
+            "fmlog v1\n# convergence 2025-07-01T18:00:00Z\n",
+            "auteur manquant",
+        ),
+        (
+            "fmlog v1\n# convergence 2025-07-01T18:00:00Z alice\n",
+            "empreinte manquante",
+        ),
+        (
+            "fmlog v1\n# convergence 2025-07-01T18:00:00Z alice empreinte=zz\n",
+            "empreinte invalide",
+        ),
+        (
+            "fmlog v1\n# convergence 2025-07-01T18:00:00Z alice empreinte=1 en_trop\n",
+            "contenu en trop",
+        ),
+    ];
+    for (texte, cas) in cas {
+        assert!(
+            Journal::analyser(texte).is_err(),
+            "cas attendu invalide : {cas}"
+        );
+    }
+}

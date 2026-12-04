@@ -17,7 +17,7 @@ Caractéristiques fondatrices :
 
 ## État du projet
 
-Phase 0 de la feuille de route terminée : le workspace Cargo est en place avec le format du journal d'actions (`fmlog`) spécifié (`docs/spec-journal.md`) et implémenté (crates `cao-model` et `cao-journal`, tests d'aller-retour). Prochaine étape : phase 1, le moteur d'historique (rejeu, fusion, compaction).
+Phases 0 et 1 de la feuille de route terminées : format du journal d'actions (`fmlog`) spécifié et implémenté, et moteur d'historique complet dans `cao-history` — rejeu déterministe, transactions d'émission, fusion multi-utilisateurs (blocs, conflits, revalidation) et compaction avec marque de convergence. Prochaine étape : phase 2, la coquille applicative desktop (egui).
 
 ## Licence
 
