@@ -156,9 +156,13 @@ Interactions (règles d'ergonomie à respecter strictement) :
 
 | Geste | Effet |
 |---|---|
-| Clic sur un élément | **Entrer dedans** : ouvre un nouveau tableau blanc au niveau inférieur |
-| Maj + clic | **Mode édition** de l'élément : champs modifiables |
-| Maj + clic maintenu | **Déplacer** l'élément |
+| Clic sur un élément | **Sélectionner** : l'élément s'affiche dans l'inspecteur, où ses champs se modifient |
+| Double-clic sur un élément | **Entrer dedans** : ouvre un nouveau tableau blanc au niveau inférieur |
+| Double-clic sur le fond | **Créer** un élément à cet endroit |
+| Clic + glisser un élément | **Déplacer** l'élément |
+| Clic + glisser le fond / molette | Déplacer la vue (pan) / zoomer |
+
+> Décision ergonomique (v0.2) : la sélection par simple clic et l'entrée par double-clic remplacent la proposition initiale « Maj+clic = édition, Maj+clic maintenu = déplacement », jugée moins naturelle à l'usage.
 
 Navigation entre niveaux : entrer dans un objet affiche son contenu propre (autre tableau blanc) ; l'utilisateur doit pouvoir revenir au niveau supérieur.
 

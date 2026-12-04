@@ -160,6 +160,15 @@ impl Projet {
             .unwrap_or_default()
     }
 
+    /// Le conteneur parent d'un objet vivant, le cas échéant.
+    pub fn parent_de(&self, reference: &Ref) -> Option<Ref> {
+        self.modele
+            .objets
+            .get(reference)
+            .filter(|objet| !objet.supprime)
+            .and_then(|objet| objet.parent.clone())
+    }
+
     /// Le nom du projet (nom du dossier).
     pub fn nom(&self) -> String {
         self.chemin

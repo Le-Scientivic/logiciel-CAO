@@ -221,6 +221,15 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                 .insert(cible.clone(), variante.clone());
             Ok(())
         }
+        "desactiverVariante" => {
+            verifier_arite(action, 1, 0)?;
+            let cible = ref_argument(action, 0)?;
+            modele
+                .objet_vivant(cible)
+                .ok_or_else(|| format!("objet introuvable ou supprimé : {cible}"))?;
+            modele.variante_active.remove(cible);
+            Ok(())
+        }
         "creerJoint" => {
             verifier_arite(action, 2, 1)?;
             let conteneur = ref_argument(action, 0)?;

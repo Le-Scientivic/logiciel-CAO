@@ -16,7 +16,7 @@
 | 0 | Socle : workspace, modèle, format du journal | **Terminée** |
 | 1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
 | 2 | Coquille applicative : page d'accueil des modes, tableau blanc | **Terminée** (interface à valider à la main) |
-| 3 | Éditeur diagramme A0 (avec variantes) | À venir |
+| 3 | Éditeur diagramme A0 (avec variantes) | **Terminée** (interface à valider à la main) |
 | 4 | Éditeur schéma cinématique (avec variantes) | À venir |
 | 5 | Synchronisation type git (push/pull + fusion assistée) | À venir |
 | 6 | Visualiseur 3D : schéma cinématique 3D, joints réalisés en 3D | À venir |
@@ -74,15 +74,15 @@ Objectif : l'application desktop existe et présente le squelette de tous les mo
 
 Objectif : l'analyse fonctionnelle descendante complète.
 
-- [ ] Objet-bulle complet : contraintes (alimentation énergie, configuration, réglage, exploitation), action, élément réalisateur (champ + bouton `+`, seul type possible à ce stade : « objet de CAO » abstrait).
-- [ ] Entrées/sorties : plusieurs flèches, typage des flèches, liaison de flèches de même type entre bulles.
-- [ ] Interactions exactes du cahier des charges : clic = entrer dans l'objet (nouveau tableau blanc enfant) ; Maj+clic = édition des champs ; Maj+clic maintenu = déplacement ; navigation retour vers le parent.
-- [ ] **Variantes transverses** (socle, réutilisé ensuite partout) : flèches gauche/droite, titre, compteur « Diagramme 1/8 ».
-- [ ] Suppression d'objets (le journal conserve l'historique — la suppression est une action).
+- [x] Objet-bulle complet : contraintes (alimentation énergie, configuration, réglage, exploitation), action, élément réalisateur (champ + bouton `+`, seul type possible à ce stade : « objet de CAO » abstrait, créé sur le plateau à côté de la bulle).
+- [x] Entrées/sorties : plusieurs flèches, typage des flèches (couleur par type), liaison de flèches de même type entre bulles (outil « Connecter »).
+- [x] Interactions — **décision v0.2** (remplace Maj+clic) : clic = sélectionner (édition via l'inspecteur) ; double-clic = entrer dans l'objet ; double-clic sur le fond = créer ; clic maintenu = déplacement ; navigation retour vers le parent (fil d'Ariane).
+- [x] **Variantes transverses** (socle, réutilisé ensuite partout) : flèches gauche/droite, titre, compteur « Diagramme 1/8 » ; action `desactiverVariante` pour revenir à la vue principale.
+- [x] Suppression d'objets (le journal conserve l'historique — la suppression est une action, en cascade).
 
-**Critères d'acceptation**
-- Dérouler l'exemple canonique : décomposer un système en 3 niveaux d'A0 avec plusieurs bulles reliées, une variante alternative au niveau 2.
-- Fermer/rouvrir : tout est restitué depuis le journal.
+**Critères d'acceptation** (atteints)
+- [x] Dérouler l'exemple canonique : décomposer un système en 3 niveaux d'A0 avec plusieurs bulles reliées, une variante alternative — testé au niveau `Editeur` (`app/cao-desktop/tests/editeur_a0.rs`) ; l'interface elle-même est à valider à la main (`cargo run -p cao-desktop`).
+- [x] Fermer/rouvrir : tout est restitué depuis le journal (cycle couvert par `app/cao-desktop/tests/projet.rs`).
 
 ## Phase 4 — Éditeur de schéma cinématique
 

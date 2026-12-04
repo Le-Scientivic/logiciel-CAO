@@ -203,6 +203,16 @@ impl Transaction {
         })
     }
 
+    /// Fait revenoir l'élément à sa vue principale (sort de la variante
+    /// active).
+    pub fn desactiver_variante(&mut self, cible: &Ref) -> Result<(), ErreurTransaction> {
+        self.emettre(Action {
+            nom: "desactiverVariante".into(),
+            arguments: vec![Valeur::Ref(cible.clone())],
+            sorties: Vec::new(),
+        })
+    }
+
     /// Crée un joint normalisé dans un conteneur.
     pub fn creer_joint(
         &mut self,

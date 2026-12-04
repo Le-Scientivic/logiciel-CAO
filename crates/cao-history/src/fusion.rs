@@ -344,7 +344,7 @@ fn touches(action: &Action) -> Vec<Categorie> {
             .map(Categorie::Suppression)
             .into_iter()
             .collect(),
-        "activerVariante" => champ(VARIANTE_ACTIVE).into_iter().collect(),
+        "activerVariante" | "desactiverVariante" => champ(VARIANTE_ACTIVE).into_iter().collect(),
         "fixerDistance" => ref_argument(0)
             .and_then(|a| ref_argument(1).map(|b| Categorie::Distance(a, b)))
             .into_iter()

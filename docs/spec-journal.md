@@ -113,6 +113,7 @@ Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnerg
 |---|---|---|
 | `creerVariante` | `creerVariante(refObjet):(refVariante)` | Ajoute une solution alternative à un élément |
 | `activerVariante` | `activerVariante(refObjet)(refVariante):()` | Mémorise la variante affichée (navigation flèches, compteur) |
+| `desactiverVariante` | `desactiverVariante(refObjet):()` | Retour à la vue principale de l'élément (sort de la variante active) |
 
 ### 6.4 Schéma cinématique
 

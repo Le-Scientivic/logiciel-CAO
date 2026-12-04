@@ -119,7 +119,7 @@ pub fn compacter(
                 };
                 vus_distance.insert(cle)
             }
-            "activerVariante" => vus_activation.insert(
+            "activerVariante" | "desactiverVariante" => vus_activation.insert(
                 action.arguments[0]
                     .comme_ref()
                     .expect("arité vérifiée au rejeu")

@@ -147,6 +147,42 @@ fn actions_invalides_refusees() {
 }
 
 #[test]
+fn une_variante_active_peut_etre_desactivee() {
+    let mut transaction = Transaction::nouvelle("alice", &Modele::default());
+    let bulle = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::BulleA0)
+        .expect("bulle");
+    let variante = transaction.creer_variante(&bulle).expect("variante");
+    transaction
+        .activer_variante(&bulle, &variante)
+        .expect("activation");
+    transaction
+        .desactiver_variante(&bulle)
+        .expect("désactivation");
+
+    // Désactiver sans variante active reste sans effet.
+    transaction
+        .desactiver_variante(&bulle)
+        .expect("désactivation idempotente");
+
+    let modele = rejouer(&journal_des(&transaction.entrees())).expect("rejeu");
+    assert!(
+        !modele.variante_active.contains_key(&bulle),
+        "aucune variante active après désactivation"
+    );
+    assert_eq!(
+        modele
+            .variantes
+            .get(&bulle)
+            .map(Vec::as_slice)
+            .unwrap()
+            .len(),
+        1,
+        "la variante existe toujours, elle n'est plus active"
+    );
+}
+
+#[test]
 fn transaction_vide_ne_produit_rien() {
     let transaction = Transaction::nouvelle("bob", &Modele::default());
     assert!(transaction.est_vide());
