@@ -74,7 +74,7 @@ Objectif : l'application desktop existe et présente le squelette de tous les mo
 
 Objectif : l'analyse fonctionnelle descendante complète.
 
-- [x] Objet-bulle complet : contraintes (alimentation énergie, configuration, réglage, exploitation), action, élément réalisateur (champ + bouton `+`, seul type possible à ce stade : « objet de CAO » abstrait, créé sur le plateau à côté de la bulle).
+- [x] Objet-bulle complet : contraintes (alimentation énergie, configuration, réglage, exploitation), action, élément réalisateur (champ + bouton `+`, seul type possible à ce stade : « objet de CAO » abstrait, vivant dans la bulle et présenté comme bouton cliquable — décision v0.3).
 - [x] Entrées/sorties : plusieurs flèches, typage des flèches (couleur par type), liaison de flèches de même type entre bulles (outil « Connecter »).
 - [x] Interactions — **décision v0.2** (remplace Maj+clic) : clic = sélectionner (édition via l'inspecteur) ; double-clic = entrer dans l'objet ; double-clic sur le fond = créer ; clic maintenu = déplacement ; navigation retour vers le parent (fil d'Ariane).
 - [x] **Variantes transverses** (socle, réutilisé ensuite partout) : flèches gauche/droite, titre, compteur « Diagramme 1/8 » ; action `desactiverVariante` pour revenir à la vue principale.

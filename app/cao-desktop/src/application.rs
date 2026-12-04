@@ -165,12 +165,17 @@ impl Editeur {
             .enfants_vivants(&plateau)
             .into_iter()
             .filter(|reference| {
-                self.projet
-                    .modele
-                    .objet_vivant(reference)
-                    .is_some_and(|objet| {
-                        matches!(objet.type_objet, TypeObjet::BulleA0 | TypeObjet::Conteneur)
-                    })
+                // L'élément réalisateur du plateau vit dans sa bulle mais
+                // n'en est pas la décomposition : il est masqué (la bulle
+                // le présente comme un bouton).
+                self.realisateur_de(&plateau).as_ref() != Some(reference)
+                    && self
+                        .projet
+                        .modele
+                        .objet_vivant(reference)
+                        .is_some_and(|objet| {
+                            matches!(objet.type_objet, TypeObjet::BulleA0 | TypeObjet::Conteneur)
+                        })
             })
             .map(|reference| {
                 let objet = self
@@ -179,14 +184,22 @@ impl Editeur {
                     .objet_vivant(&reference)
                     .expect("les enfants vivants sont vivants");
                 let corps = match objet.type_objet {
-                    TypeObjet::BulleA0 => CorpsElement::BulleA0 {
-                        contraintes: CONTRAINTES_A0
-                            .iter()
-                            .map(|champ| self.champ_de(&reference, champ))
-                            .collect(),
-                        action: self.champ_de(&reference, "action"),
-                        realisateur: self.champ_de(&reference, "elementRealisateur"),
-                    },
+                    TypeObjet::BulleA0 => {
+                        let realisateur_ref = self.realisateur_de(&reference);
+                        let realisateur = match &realisateur_ref {
+                            Some(r) => self.nom_de(r).unwrap_or_else(|| "(sans nom)".to_string()),
+                            None => self.champ_de(&reference, "elementRealisateur"),
+                        };
+                        CorpsElement::BulleA0 {
+                            contraintes: CONTRAINTES_A0
+                                .iter()
+                                .map(|champ| self.champ_de(&reference, champ))
+                                .collect(),
+                            action: self.champ_de(&reference, "action"),
+                            realisateur,
+                            reference_realisateur: realisateur_ref,
+                        }
+                    }
                     _ => CorpsElement::Carte {
                         sous_titre: etiquette_type(objet.type_objet),
                         titre: objet
@@ -317,7 +330,8 @@ impl Editeur {
         }
     }
 
-    /// Entre dans un élément (double-clic) : bulle ou objet conteneur.
+    /// Entre dans un élément (double-clic, ou bouton réalisateur) :
+    /// bulle ou objet conteneur.
     fn entrer(&mut self, reference: &Ref, message: &mut Option<Message>) {
         let entreable = self
             .projet
@@ -330,9 +344,15 @@ impl Editeur {
             signaler(message, "On n'entre que dans une bulle ou un objet.", true);
             return;
         }
+        // Un double-clic sur le bouton réalisateur déclenche deux
+        // entrées : la seconde est ignorée.
+        if self.pile.last() == Some(reference) {
+            return;
+        }
         self.pile.push(reference.clone());
         self.selection = None;
         self.connexion_source = None;
+        self.tableau.recadrer();
     }
 
     /// Remonte d'un niveau dans la hiérarchie.
@@ -340,6 +360,7 @@ impl Editeur {
         self.pile.pop();
         self.selection = None;
         self.connexion_source = None;
+        self.tableau.recadrer();
     }
 
     /// Le fil d'Ariane (racine puis bulles visitées).
@@ -443,6 +464,7 @@ impl Editeur {
             let _ = transaction.activer_variante(&conteneur, &variantes[cible - 1]);
         }
         self.appliquer(transaction, message);
+        self.tableau.recadrer();
     }
 
     /// Publie le tampon d'un champ A0 de la sélection.
@@ -503,11 +525,9 @@ impl Editeur {
             return;
         };
         let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        // L'objet est créé sur le plateau courant, à côté de la bulle :
-        // il reste visible et accessible par double-clic, tandis que le
-        // champ `elementRealisateur` établit le lien avec la bulle.
-        let plateau = self.plateau();
-        let Ok(objet) = transaction.creer_objet(&plateau, TypeObjet::Conteneur) else {
+        // L'objet vit dans la bulle ; il est masqué du plateau de
+        // décomposition et présenté comme bouton en bas de la bulle.
+        let Ok(objet) = transaction.creer_objet(&bulle, TypeObjet::Conteneur) else {
             signaler(message, "création impossible", true);
             return;
         };
@@ -516,7 +536,7 @@ impl Editeur {
         self.appliquer(transaction, message);
         signaler(
             message,
-            "Objet de CAO créé : entrez-y par double-clic.",
+            "Objet de CAO créé : cliquez son bouton en bas de la bulle.",
             false,
         );
     }
@@ -536,6 +556,14 @@ impl Editeur {
             .and_then(|champs| champs.get(champ))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// L'élément réalisateur d'une bulle, s'il est défini et vit.
+    fn realisateur_de(&self, reference: &Ref) -> Option<Ref> {
+        let champ = self.champ_de(reference, "elementRealisateur");
+        let candidat = Ref::depuis_chaine(champ.trim());
+        (!champ.trim().is_empty() && self.projet.modele.objet_vivant(&candidat).is_some())
+            .then_some(candidat)
     }
 
     /// Synchronise les tampons depuis l'élément sélectionné.

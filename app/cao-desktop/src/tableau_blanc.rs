@@ -26,14 +26,17 @@ pub enum CorpsElement {
         sous_titre: String,
     },
     /// Bulle A0 (cdc §4.1) : contraintes au-dessus, action au centre,
-    /// élément réalisateur en bas.
+    /// élément réalisateur en bas (bouton cliquable).
     BulleA0 {
         /// Contraintes non vides, dans l'ordre d'affichage.
         contraintes: Vec<String>,
         /// La fonction réalisée.
         action: String,
-        /// L'élément qui réalise la fonction.
+        /// Libellé de l'élément qui réalise la fonction.
         realisateur: String,
+        /// Référence de l'élément réalisateur : la zone du bas devient
+        /// un bouton, un clic y entre.
+        reference_realisateur: Option<Ref>,
     },
 }
 
@@ -101,6 +104,11 @@ pub struct TableauBlanc {
     pan: Vec2,
     zoom: f32,
     interaction: Interaction,
+    /// Zone occupée à la dernière trame (le pan/zoom est relatif à elle).
+    zone: Rect,
+    /// Recadrage demandé, appliqué à la prochaine trame (la zone n'est
+    /// connue qu'au moment de l'affichage).
+    a_recadrer: bool,
 }
 
 #[derive(Default)]
@@ -131,6 +139,8 @@ impl TableauBlanc {
             pan: Vec2::ZERO,
             zoom: 1.0,
             interaction: Interaction::Aucune,
+            zone: Rect::ZERO,
+            a_recadrer: true,
         }
     }
 
@@ -139,11 +149,10 @@ impl TableauBlanc {
         self.zoom
     }
 
-    /// Recentre la vue (pan nul, zoom 100 %).
+    /// Demande un recadrage sur le contenu (appliqué à la prochaine
+    /// trame, quand la zone d'affichage est connue).
     pub fn recadrer(&mut self) {
-        self.pan = Vec2::ZERO;
-        self.zoom = 1.0;
-        self.interaction = Interaction::Aucune;
+        self.a_recadrer = true;
     }
 
     /// Affiche le tableau et retourne les événements de la trame.
@@ -155,6 +164,11 @@ impl TableauBlanc {
         selection: Option<&Ref>,
     ) -> Vec<EvenementTableau> {
         let (reponse, peintre) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+        self.zone = reponse.rect;
+        if self.a_recadrer {
+            self.cadrer(elements);
+            self.a_recadrer = false;
+        }
         peintre.rect_filled(
             reponse.rect,
             CornerRadius::ZERO,
@@ -221,6 +235,7 @@ impl TableauBlanc {
         if let Some(pointeur) = pointeur {
             let monde = self.ecran_vers_monde(pointeur.to_vec2());
             let vise = element_a(monde, elements);
+            let bouton_realisateur = bouton_realisateur_a(monde, elements);
             let vise_fleche = if vise.is_none() {
                 fleche_a(monde, fleches)
             } else {
@@ -268,7 +283,10 @@ impl TableauBlanc {
                 self.interaction = Interaction::Aucune;
             }
             if reponse.clicked() {
-                if let Some((element, _)) = vise {
+                if let Some(reference) = bouton_realisateur.clone() {
+                    // Un clic sur le bouton réalisateur entre dedans.
+                    evenements.push(EvenementTableau::Ouverture(reference));
+                } else if let Some((element, _)) = vise {
                     evenements.push(EvenementTableau::Selection(element.reference.clone()));
                 } else if let Some(fleche) = vise_fleche {
                     evenements.push(EvenementTableau::Selection(fleche.reference.clone()));
@@ -276,7 +294,7 @@ impl TableauBlanc {
                     evenements.push(EvenementTableau::Deselection);
                 }
             }
-            if reponse.double_clicked() {
+            if reponse.double_clicked() && bouton_realisateur.is_none() {
                 if let Some((element, _)) = vise {
                     evenements.push(EvenementTableau::Ouverture(element.reference.clone()));
                 } else if vise_fleche.is_none() {
@@ -290,21 +308,44 @@ impl TableauBlanc {
         evenements
     }
 
+    /// Ajuste pan et zoom pour que le contenu tienne dans la zone
+    /// (marge de 25 %), ou centre l'origine si le plateau est vide.
+    fn cadrer(&mut self, elements: &[ElementAffiche]) {
+        let centre_zone = self.zone.size() / 2.0;
+        if elements.is_empty() {
+            self.zoom = 1.0;
+            self.pan = centre_zone;
+            return;
+        }
+        let mut min = Vec2::new(f32::MAX, f32::MAX);
+        let mut max = Vec2::new(f32::MIN, f32::MIN);
+        for element in elements {
+            let demi = element.corps.taille() / 2.0;
+            let position = Vec2::new(element.position.0 as f32, element.position.1 as f32);
+            min = min.min(position - demi);
+            max = max.max(position + demi);
+        }
+        let centre_contenu = (min + max) / 2.0;
+        let taille_contenu = (max - min).max(Vec2::splat(1.0));
+        let zoom_x = self.zone.width() / (taille_contenu.x * 1.25);
+        let zoom_y = self.zone.height() / (taille_contenu.y * 1.25);
+        self.zoom = zoom_x.min(zoom_y).clamp(0.15, 1.5);
+        self.pan = centre_zone - centre_contenu * self.zoom;
+    }
+
     fn zoomer(&mut self, pointeur: Pos2, molette: f32) {
         let monde = self.ecran_vers_monde(pointeur.to_vec2());
         self.zoom = (self.zoom * (1.0 + molette / 600.0)).clamp(0.15, 6.0);
-        self.pan = pointeur.to_vec2() - monde * self.zoom;
+        self.pan = pointeur.to_vec2() - self.zone.left_top().to_vec2() - monde * self.zoom;
     }
 
     fn ecran_vers_monde(&self, point: Vec2) -> Vec2 {
-        (point - self.pan) / self.zoom
+        (point - self.zone.left_top().to_vec2() - self.pan) / self.zoom
     }
 
     fn monde_vers_ecran(&self, monde: Vec2) -> Pos2 {
-        Pos2::new(
-            monde.x * self.zoom + self.pan.x,
-            monde.y * self.zoom + self.pan.y,
-        )
+        let local = monde * self.zoom + self.pan;
+        Pos2::new(self.zone.left() + local.x, self.zone.top() + local.y)
     }
 
     fn dessiner_grille(&self, peintre: &egui::Painter, zone: Rect) {
@@ -370,6 +411,7 @@ impl TableauBlanc {
                 contraintes,
                 action,
                 realisateur,
+                reference_realisateur,
             } => {
                 let taille = corps.taille() * self.zoom;
                 let rect = Rect::from_center_size(centre, taille);
@@ -420,19 +462,57 @@ impl TableauBlanc {
                     galley,
                     Color32::WHITE,
                 );
-                // Élément réalisateur (en bas).
+                // Élément réalisateur (en bas) : bouton cliquable quand il
+                // existe, texte indicatif sinon.
                 let realisateur = if realisateur.is_empty() {
                     "(élément à définir)".to_string()
                 } else {
                     realisateur.clone()
                 };
-                peintre.text(
-                    Pos2::new(rect.center().x, rect.bottom() - 16.0 * self.zoom),
-                    egui::Align2::CENTER_CENTER,
-                    realisateur,
-                    FontId::proportional(11.0 * self.zoom),
-                    Color32::from_rgb(140, 210, 255),
-                );
+                match reference_realisateur {
+                    Some(_) => {
+                        let rect_monde = bouton_realisateur_monde(corps.taille());
+                        let rect = Rect::from_min_max(
+                            centre
+                                + Vec2::new(
+                                    rect_monde.min.x * self.zoom,
+                                    rect_monde.min.y * self.zoom,
+                                ),
+                            centre
+                                + Vec2::new(
+                                    rect_monde.max.x * self.zoom,
+                                    rect_monde.max.y * self.zoom,
+                                ),
+                        );
+                        peintre.rect_filled(
+                            rect,
+                            CornerRadius::same(5),
+                            Color32::from_rgb(62, 92, 128),
+                        );
+                        peintre.rect_stroke(
+                            rect,
+                            CornerRadius::same(5),
+                            Stroke::new(1.5, Color32::from_rgb(126, 178, 255)),
+                            StrokeKind::Inside,
+                        );
+                        peintre.text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            realisateur,
+                            FontId::proportional(11.0 * self.zoom),
+                            Color32::from_rgb(200, 230, 255),
+                        );
+                    }
+                    None => {
+                        peintre.text(
+                            Pos2::new(rect.center().x, rect.bottom() - 16.0 * self.zoom),
+                            egui::Align2::CENTER_CENTER,
+                            realisateur,
+                            FontId::proportional(11.0 * self.zoom),
+                            Color32::from_rgb(140, 210, 255),
+                        );
+                    }
+                }
             }
         }
     }
@@ -529,6 +609,36 @@ fn element_a(monde: Vec2, elements: &[ElementAffiche]) -> Option<(&ElementAffich
                 && (monde.y - element.position.1 as f32).abs() <= demi.y
         })
         .map(|element| (element, element.corps.taille()))
+}
+
+/// Le rectangle du bouton « élément réalisateur », en unités monde,
+/// relatif au centre de la bulle (partagé entre dessin et survol).
+fn bouton_realisateur_monde(taille: Vec2) -> Rect {
+    let largeur = (taille.x - 24.0).max(60.0);
+    Rect::from_min_max(
+        Pos2::new(-largeur / 2.0, taille.y / 2.0 - 24.0),
+        Pos2::new(largeur / 2.0, taille.y / 2.0 - 6.0),
+    )
+}
+
+/// La référence de l'élément réalisateur dont le bouton est sous un
+/// point monde (le bouton n'existe que si la référence est connue).
+fn bouton_realisateur_a(monde: Vec2, elements: &[ElementAffiche]) -> Option<Ref> {
+    elements.iter().find_map(|element| {
+        let CorpsElement::BulleA0 {
+            reference_realisateur: Some(reference),
+            ..
+        } = &element.corps
+        else {
+            return None;
+        };
+        let rect = bouton_realisateur_monde(element.corps.taille()).translate(Vec2::new(
+            element.position.0 as f32,
+            element.position.1 as f32,
+        ));
+        rect.contains(Pos2::new(monde.x, monde.y))
+            .then(|| reference.clone())
+    })
 }
 
 /// La flèche sous un point monde (distance au segment), le cas échéant.

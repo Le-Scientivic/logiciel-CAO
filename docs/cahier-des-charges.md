@@ -157,6 +157,7 @@ Interactions (règles d'ergonomie à respecter strictement) :
 | Geste | Effet |
 |---|---|
 | Clic sur un élément | **Sélectionner** : l'élément s'affiche dans l'inspecteur, où ses champs se modifient |
+| Clic sur le bouton « élément réalisateur » d'une bulle | **Entrer dans l'élément réalisateur** |
 | Double-clic sur un élément | **Entrer dedans** : ouvre un nouveau tableau blanc au niveau inférieur |
 | Double-clic sur le fond | **Créer** un élément à cet endroit |
 | Clic + glisser un élément | **Déplacer** l'élément |
@@ -169,6 +170,8 @@ Navigation entre niveaux : entrer dans un objet affiche son contenu propre (autr
 ### 4.2 Champ « élément qui réalise la fonction »
 
 Dans ce champ, un bouton **`+`** permet de créer un nouvel élément, de plusieurs types possibles. Le premier type implémenté : le **schéma cinématique**.
+
+> Décision (v0.3) : l'élément réalisateur **vit à l'intérieur de la bulle** mais n'en fait pas partie de la décomposition — il est masqué du tableau intérieur et présenté comme un **bouton en bas de la bulle** ; un clic sur ce bouton entre dans l'élément. À ce stade, le type proposé par `+` est l'« objet de CAO » abstrait.
 
 ### 4.3 Schéma cinématique
 

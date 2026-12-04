@@ -106,6 +106,7 @@ fn champs_a0_visibles_sur_la_bulle() {
         contraintes,
         action,
         realisateur,
+        reference_realisateur,
     }) = corps_de(&editeur, &bulle)
     else {
         panic!("la bulle doit afficher un corps A0");
@@ -116,6 +117,10 @@ fn champs_a0_visibles_sur_la_bulle() {
         contraintes.first().map(String::as_str),
         Some("220 V"),
         "les contraintes alimentent la bulle"
+    );
+    assert!(
+        reference_realisateur.is_none(),
+        "une référence inconnue n'est pas un bouton"
     );
     assert!(
         editeur
@@ -253,14 +258,30 @@ fn objet_de_cao_dans_le_champ_realisateur() {
         .expect("le champ elementRealisateur est rempli");
     let reference_objet = Ref::depuis_chaine(realisateur.trim());
 
-    // L'objet apparaît sur le plateau comme carte, et il est nommé.
-    let corps = corps_de(&editeur, &reference_objet).expect("l'objet est sur le plateau");
-    let CorpsElement::Carte { titre, .. } = corps else {
-        panic!("l'objet de CAO est affiché comme une carte");
+    // L'objet vit dans la bulle, présenté comme bouton — pas comme
+    // carte sur le plateau.
+    assert_eq!(editeur.elements().len(), 1, "seule la bulle est affichée");
+    let Some(CorpsElement::BulleA0 {
+        realisateur,
+        reference_realisateur,
+        ..
+    }) = corps_de(&editeur, &bulle)
+    else {
+        panic!("la bulle doit afficher un corps A0");
     };
-    assert_eq!(titre, "Objet de CAO");
+    assert_eq!(realisateur, "Objet de CAO");
+    assert_eq!(reference_realisateur, Some(reference_objet.clone()));
 
-    // On peut entrer dedans (c'est un conteneur).
+    // L'intérieur de la bulle est la décomposition : l'objet
+    // réalisateur n'y figure pas.
+    editeur.traiter_evenement(
+        EvenementTableau::Ouverture(bulle.clone()),
+        "alice",
+        &mut None,
+    );
+    assert!(editeur.elements().is_empty());
+
+    // On entre dans l'objet (clic sur son bouton) : plateau vide.
     editeur.traiter_evenement(
         EvenementTableau::Ouverture(reference_objet.clone()),
         "alice",
