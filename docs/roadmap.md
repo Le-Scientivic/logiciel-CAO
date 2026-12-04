@@ -15,7 +15,7 @@
 |---|---|---|
 | 0 | Socle : workspace, modèle, format du journal | **Terminée** |
 | 1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
-| 2 | Coquille applicative : page d'accueil des modes, tableau blanc | À venir |
+| 2 | Coquille applicative : page d'accueil des modes, tableau blanc | **Terminée** (interface à valider à la main) |
 | 3 | Éditeur diagramme A0 (avec variantes) | À venir |
 | 4 | Éditeur schéma cinématique (avec variantes) | À venir |
 | 5 | Synchronisation type git (push/pull + fusion assistée) | À venir |
@@ -60,14 +60,15 @@ Objectif : le journal est vivant : on le rejoue, on le fusionne, on le compacte.
 
 Objectif : l'application desktop existe et présente le squelette de tous les modes.
 
-- [ ] Fenêtre egui (`app/cao-desktop`), branchée sur le cœur (aucune règle métier dans l'UI).
-- [ ] **Page d'accueil : sélection du mode** ; seul « Modélisation 3D » est actif, les autres sont des entrées grises « à venir » (l'ajout d'un mode ne doit pas toucher au socle, NF-4).
-- [ ] Ouverture / création d'un projet : le journal est créé et affiché (panneau de consultation en lecture seule : « l'historique est visible »).
-- [ ] **Composant tableau blanc** : canevas avec pan/zoom, sélection, création/déplacement d'éléments rectangulaires — réutilisable par tous les éditeurs.
-- [ ] Enregistrement : toute manipulation produit des actions dans le journal via le cœur.
+- [x] Fenêtre egui (`app/cao-desktop`), branchée sur le cœur (aucune règle métier dans l'UI).
+- [x] **Page d'accueil : sélection du mode** ; seul « Modélisation 3D » est actif, les autres sont des entrées grises « à venir » (l'ajout d'un mode ne doit pas toucher au socle, NF-4).
+- [x] Ouverture / création d'un projet (dialogues natifs via portail XDG) : le journal est créé et affiché (panneau de consultation en lecture seule : « l'historique est visible »).
+- [x] **Composant tableau blanc** : canevas avec pan/zoom, sélection, création/déplacement d'éléments rectangulaires — réutilisable par tous les éditeurs.
+- [x] Enregistrement (Ctrl+S) : toute manipulation produit des actions dans le journal via le cœur.
+- [x] Bonus : bouton **« Compacter le journal »** branché sur le cœur (cdc §3.4), inspecteur (renommer, supprimer).
 
 **Critères d'acceptation**
-- Créer un projet, ajouter des éléments, quitter, rouvrir : le journal rejoué restitue le tableau blanc.
+- [x] Créer un projet, ajouter des éléments, quitter, rouvrir : le journal rejoué restitue le tableau blanc — testé au niveau `Projet` (`app/cao-desktop/tests/projet.rs`) ; l'interface elle-même est à valider à la main (`cargo run -p cao-desktop`), aucun affichage n'étant disponible en environnement de test.
 
 ## Phase 3 — Éditeur de diagramme A0
 

@@ -15,9 +15,17 @@ Caractéristiques fondatrices :
 - [Choix technologiques](docs/choix-technologiques.md) — le avec quoi : Rust, egui, wgpu, organisation du code.
 - [Feuille de route](docs/roadmap.md) — le quand : phases, critères d'acceptation, suivi.
 
+## Lancer l'application
+
+```bash
+cargo run -p cao-desktop
+```
+
+Linux requis : Wayland ou X11 (dialogues via le portail XDG, présent sur les bureaux modernes).
+
 ## État du projet
 
-Phases 0 et 1 de la feuille de route terminées : format du journal d'actions (`fmlog`) spécifié et implémenté, et moteur d'historique complet dans `cao-history` — rejeu déterministe, transactions d'émission, fusion multi-utilisateurs (blocs, conflits, revalidation) et compaction avec marque de convergence. Prochaine étape : phase 2, la coquille applicative desktop (egui).
+Phases 0 à 2 de la feuille de route terminées : format du journal d'actions (`fmlog`) spécifié et implémenté, moteur d'historique complet dans `cao-history` (rejeu, transactions, fusion, compaction), et application desktop egui avec page d'accueil des modes, gestion de projet, tableau blanc, inspecteur et panneau journal. Prochaine étape : phase 3, l'éditeur de diagramme A0.
 
 ## Licence
 

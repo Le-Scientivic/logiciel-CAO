@@ -1,0 +1,22 @@
+[package]
+name = "cao-desktop"
+description = "Application desktop du logiciel de CAO fonctionnelle (egui)"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cao-model = { workspace = true }
+cao-journal = { workspace = true }
+cao-history = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+rfd = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+uuid = { workspace = true }

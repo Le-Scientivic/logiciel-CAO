@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/cao-model", "crates/cao-journal", "crates/cao-history"]
+members = ["crates/cao-model", "crates/cao-journal", "crates/cao-history", "app/cao-desktop"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,9 +9,13 @@ edition = "2021"
 [workspace.dependencies]
 cao-model = { path = "crates/cao-model" }
 cao-journal = { path = "crates/cao-journal" }
+cao-history = { path = "crates/cao-history" }
 uuid = { version = "1", features = ["v7"] }
 thiserror = "2"
 chrono = { version = "0.4", features = ["clock"] }
+eframe = "0.38"
+egui = "0.38"
+rfd = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
