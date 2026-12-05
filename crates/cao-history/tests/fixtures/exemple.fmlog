@@ -19,3 +19,6 @@ alice@2025-06-01T10:15:00Z definirRealisation(joint-2)("sousSchema"):(sous-schem
 alice@2025-06-01T10:16:00Z creerTrait(sous-schema-1)(0)(0)(0)(100)(0)(0):(trait-1);
 alice@2025-06-01T10:17:00Z creerTrait(sous-schema-1)(0)(50)(0)(100)(50)(0):(trait-2);
 alice@2025-06-01T10:18:00Z creerPoint(trait-1)(trait-2)(50)(25)(0):(point-1);
+alice@2025-06-01T10:19:00Z creerPointConnexion(bulle-1)("entree")("energieMeca"):(connexion-1);
+alice@2025-06-01T10:20:00Z creerPointConnexion(bulle-1)("sortie")("fluide"):(connexion-2);
+alice@2025-06-01T10:21:00Z definirChamp(connexion-1)("typePoint")("tension"):();

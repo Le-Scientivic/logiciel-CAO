@@ -116,6 +116,9 @@ pub enum TypeObjet {
     Point,
     /// Représentation 3D réalisant une fonction ou un joint.
     Representation3D,
+    /// Point de connexion typé sur une bulle (spec-journal §7.1) :
+    /// entrée (gauche) ou sortie (droite).
+    PointConnexion,
 }
 
 impl TypeObjet {
@@ -130,6 +133,7 @@ impl TypeObjet {
             Self::Trait => "trait",
             Self::Point => "point",
             Self::Representation3D => "representation3d",
+            Self::PointConnexion => "pointConnexion",
         }
     }
 
@@ -144,6 +148,7 @@ impl TypeObjet {
             "trait" => Self::Trait,
             "point" => Self::Point,
             "representation3d" => Self::Representation3D,
+            "pointConnexion" => Self::PointConnexion,
             _ => return None,
         })
     }
@@ -199,6 +204,7 @@ mod tests {
             TypeObjet::Trait,
             TypeObjet::Point,
             TypeObjet::Representation3D,
+            TypeObjet::PointConnexion,
         ] {
             let retour =
                 TypeObjet::depuis_identifiant(type_objet.identifiant()).expect("identifiant connu");

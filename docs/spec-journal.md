@@ -139,18 +139,18 @@ Catalogue des joints v1 (`"typeJoint"`) : `pivot`, `glissiere`, `ponctuelle`, `a
 - `fixerDistance` exige une distance positive ou nulle ; la paire est non ordonnée (la dernière écriture gagne).
 - Les noms de champs de `definirChamp` sont libres (extensibilité) ; les champs internes du moteur réservent le préfixe `~` (ex. `~realisation`, `~varianteActive`).
 
-## 7. Catalogue v2 — MOC (prévu, pas encore implémenté)
+## 7. Catalogue v2 — MOC
 
-Actions nécessaires au MOC (points de connexion, câbles routables, code bash). Elles suivent les mêmes règles (arité, références neuves, cascade). À figer avant implémentation.
+Actions nécessaires au MOC (points de connexion, câbles routables, code bash). Elles suivent les mêmes règles (arité, références neuves, cascade). Les points de connexion et les champs MOC sont **implémentés** (M2) ; les câbles routables sont prévus (M3).
 
-### 7.1 Points de connexion
+### 7.1 Points de connexion — implémentée
 
 | Action | Signature | Sémantique |
 |---|---|---|
-| `creerPointConnexion` | `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` | Crée un point d'entrée (`"entree"`) ou de sortie (`"sortie"`) sur une bulle ; `"type"` est libre (`tension`, `integer`, `energieMeca`...) |
+| `creerPointConnexion` | `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` | Crée un point d'entrée (`"entree"`) ou de sortie (`"sortie"`) sur une bulle A0 vivante ; `"type"` est libre et non vide (`tension`, `integer`, `energieMeca`...) |
 
-- Le point vit dans la bulle (parent), comme l'élément réalisateur ; il est masqué du plateau de décomposition et affiché sur les bords (gauche entrées, droite sorties).
-- Le type du point se redéfinit par `definirChamp(refPoint)("typePoint")("nouveauType")` ; suppression par `supprimerObjet` (sans cascade de contenu).
+- Le point vit dans la bulle (parent), comme l'élément réalisateur ; il est masqué du plateau de décomposition et affiché sur les bords (gauche entrées, droite sorties). Les points du conteneur visité s'affichent en bords du tableau enfant (héritage, cdc §4.2).
+- Le type du point vit dans son champ `typePoint` (posé par `creerPointConnexion`, redéfini par `definirChamp(refPoint)("typePoint")("nouveauType")`) ; suppression par `supprimerObjet` (le point n'a pas de contenu, pas de cascade au-delà de lui-même).
 
 ### 7.2 Câbles routables
 
@@ -166,7 +166,7 @@ Actions nécessaires au MOC (points de connexion, câbles routables, code bash).
 
 ### 7.3 Champs MOC
 
-Champs ajoutés au catalogue libre de `definirChamp` : `codeDebut` / `codeFin` (code bash d'une bulle), `typePoint` (type d'un point de connexion), et les paramètres libres de bulles (noms libres, hors préfixe `~`).
+Champs ajoutés au catalogue libre de `definirChamp` : `codeDebut` / `codeFin` (code bash d'une bulle), `typePoint` (type d'un point de connexion — implémenté), et les paramètres libres de bulles (noms libres, hors préfixe `~`).
 
 **Échappement multi-lignes (figé, implémenté)** : les littéraux texte échappent `\\` (antislash), `\"` (guillemet), `\n` (saut de ligne), `\r` (retour chariot) et `\t` (tabulation) à l'écriture, et les interprètent au rejeu. Le code bash multi-lignes d'une bulle tient donc sur une seule ligne du journal et fait un round-trip exact ; testé dans cao-journal et cao-desktop (test `code_bash_multiligne_est_stocke_et_signale_sur_la_bulle`).
 

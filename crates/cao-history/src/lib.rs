@@ -14,7 +14,8 @@ pub mod transaction;
 pub use compaction::{compacter, empreinte_fnv1a, ResultatCompaction};
 pub use fusion::{fusionner, Bloc, Categorie, Conflit, Cote, ErreurFusion, Fusion};
 pub use modele::{
-    Fleche, Modele, PointLiaison, Realisation, CATALOGUE_JOINTS, CATALOGUE_TYPES_REALISATION,
+    Fleche, Modele, PointConnexion, PointLiaison, Realisation, CATALOGUE_JOINTS,
+    CATALOGUE_TYPES_REALISATION,
 };
 pub use rejeu::{appliquer, rejouer, ErreurRejeu};
 pub use transaction::{ErreurTransaction, Transaction};

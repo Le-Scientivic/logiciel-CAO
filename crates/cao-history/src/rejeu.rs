@@ -1,7 +1,8 @@
 //! Rejeu du journal : reconstruction déterministe du modèle (NF-6).
 
 use crate::modele::{
-    Fleche, Modele, PointLiaison, Realisation, CATALOGUE_JOINTS, CATALOGUE_TYPES_REALISATION,
+    Fleche, Modele, PointConnexion, PointLiaison, Realisation, CATALOGUE_JOINTS,
+    CATALOGUE_TYPES_REALISATION,
 };
 use cao_journal::{Action, Journal};
 use cao_model::{Objet, Ref, TypeObjet, Valeur, REF_RACINE};
@@ -48,7 +49,7 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                 .ok_or_else(|| format!("type d'objet inconnu : \"{type_texte}\""))?;
             if !matches!(type_objet, TypeObjet::Conteneur | TypeObjet::BulleA0) {
                 return Err(format!(
-                    "le type \"{type_texte}\" se crée par une action dédiée (creerJoint, creerFleche, ...)"
+                    "le type \"{type_texte}\" se crée par une action dédiée (creerJoint, creerPointConnexion, ...)"
                 ));
             }
             let reference = ref_sortie(action, 0)?;
@@ -178,6 +179,52 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                 return Err(format!("flèches déjà reliées : {a} et {b}"));
             }
             modele.liaisons_fleches.push((a.clone(), b.clone()));
+            Ok(())
+        }
+        "creerPointConnexion" => {
+            verifier_arite(action, 3, 1)?;
+            let bulle = ref_argument(action, 0)?;
+            let sens = texte_argument(action, 1)?;
+            let type_point = texte_argument(action, 2)?;
+            let reference = ref_sortie(action, 0)?;
+            verifier_reference_nouvelle(modele, reference)?;
+            let porteuse = modele
+                .objet_vivant(bulle)
+                .ok_or_else(|| format!("bulle introuvable ou supprimée : {bulle}"))?;
+            if porteuse.type_objet != TypeObjet::BulleA0 {
+                return Err(format!(
+                    "un point de connexion vit sur une bulle A0, pas sur : {bulle}"
+                ));
+            }
+            if sens != "entree" && sens != "sortie" {
+                return Err(format!(
+                    "sens inconnu : \"{sens}\" (attendu : entree ou sortie)"
+                ));
+            }
+            if type_point.is_empty() {
+                return Err("type de point vide".to_string());
+            }
+            modele.creer(Objet {
+                id: reference.clone(),
+                type_objet: TypeObjet::PointConnexion,
+                parent: Some(bulle.clone()),
+                nom: None,
+                supprime: false,
+            });
+            modele.points_connexion.insert(
+                reference.clone(),
+                PointConnexion {
+                    bulle: bulle.clone(),
+                    sens: sens.to_string(),
+                },
+            );
+            // Le type du point vit dans son champ `typePoint` : il se
+            // redéfinit ensuite par definirChamp (spec-journal §7.1).
+            modele
+                .champs
+                .entry(reference.clone())
+                .or_default()
+                .insert("typePoint".to_string(), type_point.to_string());
             Ok(())
         }
         "creerVariante" => {

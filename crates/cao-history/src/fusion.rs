@@ -313,9 +313,12 @@ fn touches(action: &Action) -> Vec<Categorie> {
     let champ =
         |nom: &str| ref_argument(0).map(|reference| Categorie::Champ(reference, nom.to_string()));
     match action.nom.as_str() {
-        "creerObjet" | "creerJoint" | "creerTrait" | "creerPoint" | "creerFleche" => {
-            creation().into_iter().collect()
-        }
+        "creerObjet"
+        | "creerJoint"
+        | "creerTrait"
+        | "creerPoint"
+        | "creerFleche"
+        | "creerPointConnexion" => creation().into_iter().collect(),
         "creerVariante" => creation().into_iter().collect(),
         "definirRealisation" => {
             // La réalisation écrit le champ interne du joint et crée

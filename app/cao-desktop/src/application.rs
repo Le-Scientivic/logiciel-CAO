@@ -5,7 +5,9 @@
 //! début/fin (cdc §4.1, §4.6).
 
 use crate::projet::{ErreurProjet, Projet, FICHIER_JOURNAL};
-use crate::tableau_blanc::{CorpsElement, ElementAffiche, EvenementTableau, TableauBlanc};
+use crate::tableau_blanc::{
+    CorpsElement, ElementAffiche, EvenementTableau, PointAffiche, SensPoint, TableauBlanc,
+};
 use cao_history::Transaction;
 use cao_model::{Ref, TypeObjet};
 use egui::Vec2;
@@ -94,6 +96,12 @@ pub struct Editeur {
     tampon_parametre_nom: String,
     /// Tampon de la valeur du prochain paramètre libre.
     tampon_parametre_valeur: String,
+    /// Le prochain point de connexion est-il une entrée ?
+    tampon_point_entree: bool,
+    /// Tampon du type du prochain point de connexion.
+    tampon_point_type: String,
+    /// Tampons du type de chaque point de connexion de la sélection.
+    tampons_points: BTreeMap<Ref, String>,
     /// Tampon du titre de la variante affichée.
     tampon_titre: String,
     /// Clé de synchronisation du tampon de titre.
@@ -117,6 +125,9 @@ impl Editeur {
             tampons: BTreeMap::new(),
             tampon_parametre_nom: String::new(),
             tampon_parametre_valeur: String::new(),
+            tampon_point_entree: true,
+            tampon_point_type: String::new(),
+            tampons_points: BTreeMap::new(),
             tampon_titre: String::new(),
             cle_titre: String::new(),
             vars_visibles: false,
@@ -229,6 +240,7 @@ impl Editeur {
                     .collect();
                 let code_debut = self.champ_de(&reference, "codeDebut");
                 let code_fin = self.champ_de(&reference, "codeFin");
+                let points = self.points_de(&reference);
                 ElementAffiche {
                     position: self
                         .projet
@@ -242,6 +254,40 @@ impl Editeur {
                         action: self.champ_de(&reference, "action"),
                         a_code: !code_debut.trim().is_empty() || !code_fin.trim().is_empty(),
                     },
+                    points,
+                    reference,
+                }
+            })
+            .collect()
+    }
+
+    /// Les points de connexion typés d'une bulle (cdc §4.2, spec-journal
+    /// §7.1) : enfants vivants de type point de connexion.
+    pub fn points_de(&self, bulle: &Ref) -> Vec<PointAffiche> {
+        self.projet
+            .enfants_vivants(bulle)
+            .into_iter()
+            .filter(|reference| {
+                self.projet
+                    .modele
+                    .objet_vivant(reference)
+                    .is_some_and(|objet| objet.type_objet == TypeObjet::PointConnexion)
+            })
+            .map(|reference| {
+                let sens = self
+                    .projet
+                    .modele
+                    .points_connexion
+                    .get(&reference)
+                    .map(|point| point.sens.clone())
+                    .unwrap_or_default();
+                PointAffiche {
+                    sens: if sens == "sortie" {
+                        SensPoint::Sortie
+                    } else {
+                        SensPoint::Entree
+                    },
+                    type_point: self.champ_de(&reference, "typePoint"),
                     reference,
                 }
             })
@@ -412,6 +458,69 @@ impl Editeur {
         self.tampons.remove(nom);
     }
 
+    /// Ajoute un point de connexion typé sur la bulle sélectionnée
+    /// (cdc §4.2, spec-journal §7.1). `sens` : `"entree"` ou
+    /// `"sortie"`.
+    pub fn creer_point_connexion(
+        &mut self,
+        sens: &str,
+        type_point: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let Some(bulle) = self.selection.clone() else {
+            return;
+        };
+        let type_point = type_point.trim().to_string();
+        if type_point.is_empty() {
+            signaler(message, "Le type du point de connexion est vide.", true);
+            return;
+        }
+        let sens = if sens == "sortie" { "sortie" } else { "entree" };
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        match transaction.creer_point_connexion(&bulle, sens, &type_point) {
+            Ok(point) => {
+                self.appliquer(transaction, message);
+                self.tampons_points.insert(point, type_point);
+                self.tampon_point_type.clear();
+            }
+            Err(erreur) => signaler(message, erreur.to_string(), true),
+        }
+    }
+
+    /// Change le type d'un point de connexion (champ `typePoint`,
+    /// spec-journal §7.1).
+    pub fn changer_type_point(
+        &mut self,
+        point: &Ref,
+        type_point: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let type_point = type_point.trim().to_string();
+        if type_point.is_empty() || type_point == self.champ_de(point, "typePoint") {
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_champ(point, "typePoint", &type_point) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+        self.tampons_points.insert(point.clone(), type_point);
+    }
+
+    /// Supprime un point de connexion (historisé, spec-journal §7.1).
+    pub fn supprimer_point(&mut self, point: &Ref, auteur: &str, message: &mut Option<Message>) {
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.supprimer_objet(point) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+        self.tampons_points.remove(point);
+    }
+
     /// Publie le tampon nom de la sélection.
     pub fn renommer_selection(&mut self, auteur: &str, message: &mut Option<Message>) {
         let Some(reference) = self.selection.clone() else {
@@ -517,6 +626,11 @@ impl Editeur {
         }
         for (nom, valeur) in self.parametres_libres(reference) {
             self.tampons.insert(nom, valeur);
+        }
+        self.tampons_points.clear();
+        for point in self.points_de(reference) {
+            self.tampons_points
+                .insert(point.reference, point.type_point);
         }
     }
 
@@ -733,6 +847,13 @@ fn afficher_editeur(
         afficher_barre_outils(ui, editeur, auteur, message);
         let elements = editeur.elements();
         let selection = editeur.selection.clone();
+        // Héritage : les points du conteneur visité s'affichent en
+        // bords du tableau enfant (cdc §4.2).
+        let points_bord = match editeur.pile.last() {
+            Some(conteneur) => editeur.points_de(conteneur),
+            None => Vec::new(),
+        };
+        editeur.tableau.definir_points_bord(points_bord);
         let evenements = editeur.tableau.afficher(ui, &elements, selection.as_ref());
         for evenement in evenements {
             editeur.traiter_evenement(evenement, auteur, message);
@@ -929,6 +1050,64 @@ fn afficher_inspecteur(
             let nom = editeur.tampon_parametre_nom.clone();
             let valeur = editeur.tampon_parametre_valeur.clone();
             editeur.ajouter_parametre(&nom, &valeur, auteur, message);
+        }
+    });
+
+    // Points de connexion (cdc §4.2) : liste éditable + formulaire.
+    ui.separator();
+    ui.label("Points de connexion :");
+    let points = editeur.points_de(&reference);
+    if points.is_empty() {
+        ui.small("(aucun point)");
+    }
+    for point in points {
+        ui.horizontal(|ui| {
+            ui.label(match point.sens {
+                SensPoint::Entree => "← entrée",
+                SensPoint::Sortie => "sortie →",
+            });
+            let tampon = editeur
+                .tampons_points
+                .entry(point.reference.clone())
+                .or_default();
+            let reponse = egui::TextEdit::singleline(tampon)
+                .desired_width(110.0)
+                .hint_text("type")
+                .show(ui)
+                .response;
+            let reference_point = point.reference.clone();
+            let valeur = tampon.clone();
+            if reponse.lost_focus() {
+                editeur.changer_type_point(&reference_point, &valeur, auteur, message);
+            }
+            if ui.small_button("×").clicked() {
+                editeur.supprimer_point(&point.reference, auteur, message);
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("sens-point")
+            .selected_text(if editeur.tampon_point_entree {
+                "← entrée"
+            } else {
+                "sortie →"
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut editeur.tampon_point_entree, true, "← entrée");
+                ui.selectable_value(&mut editeur.tampon_point_entree, false, "sortie →");
+            });
+        egui::TextEdit::singleline(&mut editeur.tampon_point_type)
+            .hint_text("type (tension, integer, ...)")
+            .desired_width(150.0)
+            .show(ui);
+        if ui.small_button("+ point").clicked() {
+            let sens = if editeur.tampon_point_entree {
+                "entree"
+            } else {
+                "sortie"
+            };
+            let type_point = editeur.tampon_point_type.clone();
+            editeur.creer_point_connexion(sens, &type_point, auteur, message);
         }
     });
 

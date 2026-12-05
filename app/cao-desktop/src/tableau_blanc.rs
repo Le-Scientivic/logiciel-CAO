@@ -35,6 +35,26 @@ impl CorpsElement {
     }
 }
 
+/// Sens d'un point de connexion : entrée (à gauche) ou sortie (à droite).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SensPoint {
+    /// Entrée de la bulle, pastille à gauche.
+    Entree,
+    /// Sortie de la bulle, pastille à droite.
+    Sortie,
+}
+
+/// Un point de connexion typé, affiché sur sa bulle ou en bord de
+/// tableau (héritage, cdc §4.2).
+pub struct PointAffiche {
+    /// Référence du point dans le modèle.
+    pub reference: Ref,
+    /// Le sens du point.
+    pub sens: SensPoint,
+    /// L'étiquette du type (`tension`, `integer`, ...).
+    pub type_point: String,
+}
+
 /// Un élément à afficher sur le tableau.
 pub struct ElementAffiche {
     /// Référence de l'objet du modèle.
@@ -43,6 +63,8 @@ pub struct ElementAffiche {
     pub position: (f64, f64),
     /// Le corps de l'élément.
     pub corps: CorpsElement,
+    /// Les points de connexion de la bulle (cdc §4.2).
+    pub points: Vec<PointAffiche>,
 }
 
 /// Événements produits par le tableau, à traduire en actions.
@@ -78,6 +100,9 @@ pub struct TableauBlanc {
     /// Recadrage demandé, appliqué à la prochaine trame (la zone n'est
     /// connue qu'au moment de l'affichage).
     a_recadrer: bool,
+    /// Points de connexion hérités du conteneur visité, affichés en
+    /// bords du tableau (cdc §4.2).
+    points_bord: Vec<PointAffiche>,
 }
 
 #[derive(Default)]
@@ -110,12 +135,19 @@ impl TableauBlanc {
             interaction: Interaction::Aucune,
             zone: Rect::ZERO,
             a_recadrer: true,
+            points_bord: Vec::new(),
         }
     }
 
     /// Le zoom courant (1.0 = 100 %).
     pub fn zoom(&self) -> f32 {
         self.zoom
+    }
+
+    /// Définit les points de connexion hérités du conteneur visité,
+    /// affichés en bords du tableau (cdc §4.2). Vide à la racine.
+    pub fn definir_points_bord(&mut self, points: Vec<PointAffiche>) {
+        self.points_bord = points;
     }
 
     /// Demande un recadrage sur le contenu (appliqué à la prochaine
@@ -179,11 +211,14 @@ impl TableauBlanc {
             let centre = self.monde_vers_ecran(apercu);
             self.dessiner_element(
                 &peintre,
-                &element.corps,
+                element,
                 centre,
                 selection == Some(&element.reference),
             );
         }
+
+        // Points de connexion hérités du conteneur visité (bords).
+        self.dessiner_points_bord(&peintre);
 
         // Interactions pointeur.
         if let Some(pointeur) = pointeur {
@@ -326,10 +361,11 @@ impl TableauBlanc {
     fn dessiner_element(
         &self,
         peintre: &egui::Painter,
-        corps: &CorpsElement,
+        element: &ElementAffiche,
         centre: Pos2,
         selectionne: bool,
     ) {
+        let corps = &element.corps;
         let CorpsElement::BulleA0 {
             contraintes,
             action,
@@ -338,6 +374,9 @@ impl TableauBlanc {
         let taille = corps.taille() * self.zoom;
         let rect = Rect::from_center_size(centre, taille);
         self.dessiner_cadre(peintre, rect, selectionne);
+        // Points de connexion : pastilles à gauche (entrées) et à
+        // droite (sorties) du cadre (cdc §4.2).
+        self.dessiner_pastilles(peintre, &element.points, rect);
         if self.zoom < 0.35 {
             return;
         }
@@ -399,6 +438,112 @@ impl TableauBlanc {
             Stroke::new(1.5, Color32::from_rgb(90, 98, 114))
         };
         peintre.rect_stroke(rect, CornerRadius::same(6), contour, StrokeKind::Inside);
+    }
+
+    /// Dessine les pastilles d'un côté du rect : cercle collé au bord,
+    /// étiquette du type vers l'extérieur.
+    fn dessiner_cote_points(
+        &self,
+        peintre: &egui::Painter,
+        points: &[&PointAffiche],
+        rect: Rect,
+        sens: SensPoint,
+    ) {
+        let pas = rect.height() / (points.len() + 1) as f32;
+        for (index, point) in points.iter().enumerate() {
+            let centre = Pos2::new(
+                match sens {
+                    SensPoint::Entree => rect.left(),
+                    SensPoint::Sortie => rect.right(),
+                },
+                rect.top() + pas * (index + 1) as f32,
+            );
+            let couleur = match sens {
+                SensPoint::Entree => Color32::from_rgb(255, 190, 100),
+                SensPoint::Sortie => Color32::from_rgb(140, 220, 160),
+            };
+            peintre.circle_filled(centre, 4.5 * self.zoom, couleur);
+            if self.zoom >= 0.35 && !point.type_point.is_empty() {
+                let ancre = match sens {
+                    SensPoint::Entree => Pos2::new(rect.left() - 8.0 * self.zoom, centre.y),
+                    SensPoint::Sortie => Pos2::new(rect.right() + 8.0 * self.zoom, centre.y),
+                };
+                peintre.text(
+                    ancre,
+                    match sens {
+                        SensPoint::Entree => egui::Align2::RIGHT_CENTER,
+                        SensPoint::Sortie => egui::Align2::LEFT_CENTER,
+                    },
+                    &point.type_point,
+                    FontId::proportional(10.0 * self.zoom),
+                    couleur,
+                );
+            }
+        }
+    }
+
+    /// Pastilles des points de connexion d'une bulle (cdc §4.2) :
+    /// entrées à gauche, sorties à droite.
+    fn dessiner_pastilles(&self, peintre: &egui::Painter, points: &[PointAffiche], rect: Rect) {
+        let entrees: Vec<_> = points
+            .iter()
+            .filter(|point| point.sens == SensPoint::Entree)
+            .collect();
+        let sorties: Vec<_> = points
+            .iter()
+            .filter(|point| point.sens == SensPoint::Sortie)
+            .collect();
+        self.dessiner_cote_points(peintre, &entrees, rect, SensPoint::Entree);
+        self.dessiner_cote_points(peintre, &sorties, rect, SensPoint::Sortie);
+    }
+
+    /// Points de connexion hérités du conteneur visité, collés aux
+    /// bords du tableau : entrées à gauche, sorties à droite (cdc §4.2).
+    fn dessiner_points_bord(&self, peintre: &egui::Painter) {
+        if self.points_bord.is_empty() {
+            return;
+        }
+        let zone = self.zone;
+        let entrees: Vec<_> = self
+            .points_bord
+            .iter()
+            .filter(|point| point.sens == SensPoint::Entree)
+            .collect();
+        let sorties: Vec<_> = self
+            .points_bord
+            .iter()
+            .filter(|point| point.sens == SensPoint::Sortie)
+            .collect();
+        let pas_entrees = zone.height() / (entrees.len() + 1) as f32;
+        for (index, point) in entrees.iter().enumerate() {
+            let centre = Pos2::new(
+                zone.left() + 6.0,
+                zone.top() + pas_entrees * (index + 1) as f32,
+            );
+            peintre.circle_filled(centre, 5.0, Color32::from_rgb(255, 190, 100));
+            peintre.text(
+                Pos2::new(centre.x + 9.0, centre.y),
+                egui::Align2::LEFT_CENTER,
+                &point.type_point,
+                FontId::proportional(11.0),
+                Color32::from_rgb(255, 210, 140),
+            );
+        }
+        let pas_sorties = zone.height() / (sorties.len() + 1) as f32;
+        for (index, point) in sorties.iter().enumerate() {
+            let centre = Pos2::new(
+                zone.right() - 6.0,
+                zone.top() + pas_sorties * (index + 1) as f32,
+            );
+            peintre.circle_filled(centre, 5.0, Color32::from_rgb(140, 220, 160));
+            peintre.text(
+                Pos2::new(centre.x - 9.0, centre.y),
+                egui::Align2::RIGHT_CENTER,
+                &point.type_point,
+                FontId::proportional(11.0),
+                Color32::from_rgb(170, 235, 185),
+            );
+        }
     }
 }
 

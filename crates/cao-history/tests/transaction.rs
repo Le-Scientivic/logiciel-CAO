@@ -68,6 +68,23 @@ fn une_transaction_construit_un_etat_complet() {
     transaction
         .creer_point(&trait_a, &trait_b, (50.0, 25.0, 0.0))
         .expect("point");
+    let entree = transaction
+        .creer_point_connexion(&pompe, "entree", "energieMeca")
+        .expect("point de connexion entrée");
+    let sortie = transaction
+        .creer_point_connexion(&pompe, "sortie", "fluide")
+        .expect("point de connexion sortie");
+    transaction
+        .definir_champ(&entree, "typePoint", "tension")
+        .expect("changement de type du point");
+    // Refus : un point de connexion vit sur une bulle A0, et le sens
+    // est « entree » ou « sortie ».
+    transaction
+        .creer_point_connexion(&projet, "entree", "tension")
+        .expect_err("un point ne vit pas sur un conteneur");
+    transaction
+        .creer_point_connexion(&pompe, "gauche", "tension")
+        .expect_err("sens inconnu refusé");
 
     assert!(!transaction.est_vide());
     let entrees = transaction.entrees();
@@ -83,6 +100,28 @@ fn une_transaction_construit_un_etat_complet() {
     assert_eq!(modele.fleches.len(), 1);
     assert_eq!(modele.liaisons_joints.len(), 1);
     assert_eq!(modele.points.len(), 1);
+    assert_eq!(modele.points_connexion.len(), 2);
+    assert_eq!(
+        modele
+            .points_connexion
+            .get(&entree)
+            .map(|p| p.sens.as_str()),
+        Some("entree")
+    );
+    assert_eq!(
+        modele
+            .champs
+            .get(&entree)
+            .and_then(|champs| champs.get("typePoint")),
+        Some(&"tension".to_string())
+    );
+    assert_eq!(
+        modele
+            .points_connexion
+            .get(&sortie)
+            .map(|p| p.sens.as_str()),
+        Some("sortie")
+    );
     assert_eq!(
         modele
             .variantes

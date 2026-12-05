@@ -16,7 +16,7 @@
 | S0 | Socle : workspace, modèle, format fmlog | **Terminée** |
 | S1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
 | M1 | Application unifiée : un projet, pas de modes ; bulles enrichies (paramètres libres, code bash début/fin) | **Terminée** (interface à valider à la main) |
-| M2 | Points de connexion typés (gauche/droite) + héritage dans le tableau enfant | À venir |
+| M2 | Points de connexion typés (gauche/droite) + héritage dans le tableau enfant | **Terminée** (interface à valider à la main) |
 | M3 | Câbles routables : outil de tracé, nœuds, segments droit/courbé (spline tangente) | À venir |
 | M4 | Bibliothèque applicative : volet, fonctions, dépendances | À venir |
 | M5 | Exécution : Run, Docker, runner, variables d'environnement, sorties.out, affichage sous bulle | À venir |
@@ -59,12 +59,12 @@ Objectif : l'application reconstruite sans modes ; les bulles portent tout ce qu
 
 Objectif : des ports typés sur les bulles, visibles et connectables, y compris dans le tableau enfant.
 
-- [ ] Actions journal : `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` ; suppression par `supprimerObjet` ; renommage du type par `definirChamp` (spec §7).
-- [ ] Inspecteur : ajouter/éditer/supprimer un point (sens entrée/sortie + type libre).
-- [ ] Affichage : points en **pastilles à gauche** (entrées) / **à droite** (sorties) de la bulle, étiquette du type.
-- [ ] **Héritage** : en entrant dans une bulle, ses points apparaissent sur le tableau enfant (connecteurs de bord) ; les sous-bulles s'y connectent.
+- [x] Actions journal : `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` ; suppression par `supprimerObjet` ; renommage du type par `definirChamp` (spec §7.1 — implémentée dans cao-history, type dans le champ `typePoint`).
+- [x] Inspecteur : ajouter/éditer/supprimer un point (sens entrée/sortie + type libre).
+- [x] Affichage : points en **pastilles à gauche** (entrées) / **à droite** (sorties) de la bulle, étiquette du type.
+- [x] **Héritage** : en entrant dans une bulle, ses points apparaissent sur le tableau enfant (connecteurs de bord) ; les sous-bulles s'y connectent.
 
-**Critères d'acceptation** : une bulle parente avec 2 entrées et 1 sortie typées ; à l'intérieur, des sous-bulles connectées à ces points ; fermer/rouvrir : restitué.
+**Critères d'acceptation** : une bulle parente avec 2 entrées et 1 sortie typées ; à l'intérieur, des sous-bulles connectées à ces points ; fermer/rouvrir : restitué. — **Terminée sauf câblage des sous-bulles aux points de bord (c'est l'objet de M3 : les câbles)** ; fermer/rouvrir testé.
 
 ## Phase M3 — Câbles routables
 

@@ -17,8 +17,8 @@ fn journal(texte: &str) -> Journal {
 #[test]
 fn exemple_complet_se_rejoue() {
     let modele = rejouer(&journal(EXEMPLE)).expect("le journal d'exemple doit se rejouer");
-    assert_eq!(modele.objets.len(), 12);
-    assert_eq!(modele.vue_vivante().objets.len(), 12);
+    assert_eq!(modele.objets.len(), 14);
+    assert_eq!(modele.vue_vivante().objets.len(), 14);
 
     // Bulle A0 : nom, champ, position, variante.
     let bulle = modele
@@ -95,6 +95,51 @@ fn exemple_complet_se_rejoue() {
     assert_eq!(point.trait_a, reference("trait-1"));
     assert_eq!(point.trait_b, reference("trait-2"));
     assert_eq!(point.coordonnees, (50.0, 25.0, 0.0));
+
+    // Points de connexion typés (spec-journal §7.1).
+    assert_eq!(modele.points_connexion.len(), 2);
+    let connexion_1 = modele
+        .points_connexion
+        .get(&reference("connexion-1"))
+        .expect("connexion-1");
+    assert_eq!(connexion_1.bulle, reference("bulle-1"));
+    assert_eq!(connexion_1.sens, "entree");
+    assert_eq!(
+        modele
+            .champs
+            .get(&reference("connexion-1"))
+            .unwrap()
+            .get("typePoint"),
+        // Redéfini plus loin dans le journal par definirChamp.
+        Some(&"tension".to_string())
+    );
+    let connexion_2 = modele
+        .points_connexion
+        .get(&reference("connexion-2"))
+        .expect("connexion-2");
+    assert_eq!(connexion_2.sens, "sortie");
+    assert_eq!(
+        modele
+            .champs
+            .get(&reference("connexion-2"))
+            .unwrap()
+            .get("typePoint"),
+        Some(&"fluide".to_string())
+    );
+    assert_eq!(
+        modele
+            .objet_vivant(&reference("connexion-1"))
+            .expect("vivant")
+            .type_objet,
+        TypeObjet::PointConnexion
+    );
+    assert_eq!(
+        modele
+            .objet_vivant(&reference("connexion-1"))
+            .expect("vivant")
+            .parent,
+        Some(reference("bulle-1"))
+    );
 }
 
 #[test]
@@ -180,6 +225,32 @@ fn entrees_invalides_rejetees_avec_index() {
             ),
             "type réservé à une action dédiée",
         ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+                "alice@2025-01-01T00:00:01Z creerPointConnexion(p)(\"entree\")(\"tension\"):(c);\n",
+            ),
+            "point de connexion hors d'une bulle A0",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+                "alice@2025-01-01T00:00:01Z creerObjet(p)(\"bulleA0\"):(b);\n",
+                "alice@2025-01-01T00:00:02Z creerPointConnexion(b)(\"gauche\")(\"tension\"):(c);\n",
+            ),
+            "sens inconnu",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+                "alice@2025-01-01T00:00:01Z creerObjet(p)(\"bulleA0\"):(b);\n",
+                "alice@2025-01-01T00:00:02Z creerPointConnexion(b)(\"entree\")(\"\"):(c);\n",
+            ),
+            "type de point vide",
+        ),
     ];
     for (texte, cas) in cas {
         let erreur: ErreurRejeu = rejouer(&journal(texte))
@@ -190,7 +261,9 @@ fn entrees_invalides_rejetees_avec_index() {
                 || erreur.message.contains("inconnu")
                 || erreur.message.contains("déjà")
                 || erreur.message.contains("supprimé")
-                || erreur.message.contains("dédiée"),
+                || erreur.message.contains("dédiée")
+                || erreur.message.contains("vit sur")
+                || erreur.message.contains("vide"),
             "cas {cas} : message inattendu : {erreur}"
         );
     }

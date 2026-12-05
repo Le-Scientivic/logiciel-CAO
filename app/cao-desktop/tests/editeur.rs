@@ -4,7 +4,7 @@
 
 use cao_desktop::application::{Editeur, VARS_EXECUTION};
 use cao_desktop::projet::{Projet, FICHIER_JOURNAL};
-use cao_desktop::tableau_blanc::{CorpsElement, EvenementTableau};
+use cao_desktop::tableau_blanc::{CorpsElement, EvenementTableau, SensPoint};
 
 /// Un dossier de test jetable.
 fn dossier_test(nom: &str) -> std::path::PathBuf {
@@ -225,6 +225,65 @@ fn fermer_rouvrir_restitue_le_tableau_et_les_champs() {
     assert_eq!(enfants.len(), 1);
     assert_eq!(enfants[0].reference, bulle_2);
     assert_eq!(enfants[0].position, (80.0, -30.0));
+}
+
+#[test]
+fn points_de_connexion_edition_heritage_et_rouverture() {
+    let dossier = dossier_test("points");
+    let projet = Projet::nouveau(&dossier, "alice").expect("projet");
+    let mut editeur = Editeur::nouveau(projet);
+    let systeme = creer_bulle(&mut editeur, "Système");
+    assert!(editeur.points_de(&systeme).is_empty());
+
+    // Deux points : une entrée tension, une sortie fluide.
+    editeur.creer_point_connexion("entree", "tension", "alice", &mut None);
+    editeur.creer_point_connexion("sortie", "fluide", "alice", &mut None);
+    let points = editeur.points_de(&systeme);
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0].sens, SensPoint::Entree);
+    assert_eq!(points[0].type_point, "tension");
+    assert_eq!(points[1].sens, SensPoint::Sortie);
+    assert_eq!(points[1].type_point, "fluide");
+
+    // Les pastilles voyagent avec l'élément affiché.
+    let elements = editeur.elements();
+    assert_eq!(elements[0].points.len(), 2);
+
+    // Un type vide est refusé.
+    editeur.creer_point_connexion("entree", "  ", "alice", &mut None);
+    assert_eq!(editeur.points_de(&systeme).len(), 2);
+
+    // Le type se redéfinit (champ typePoint).
+    let entree = points[0].reference.clone();
+    editeur.changer_type_point(&entree, "courant", "alice", &mut None);
+    assert_eq!(editeur.champ_de(&entree, "typePoint"), "courant");
+    assert_eq!(editeur.points_de(&systeme)[0].type_point, "courant");
+
+    // Suppression d'un point : historisée, la pastille disparaît.
+    editeur.supprimer_point(&points[1].reference, "alice", &mut None);
+    assert_eq!(editeur.points_de(&systeme).len(), 1);
+
+    // Héritage : en entrant dans la bulle, ses points restent ceux
+    // que le tableau enfant affiche en bords (cdc §4.2).
+    entrer(&mut editeur, &systeme);
+    assert_eq!(editeur.conteneur_courant(), systeme);
+    let herites = editeur.points_de(&editeur.conteneur_courant());
+    assert_eq!(herites.len(), 1);
+    assert_eq!(herites[0].sens, SensPoint::Entree);
+    // Une sous-bulle vit à côté, sans hériter des points du parent
+    // (ils appartiennent à la bulle, pas au plateau).
+    let sous_bulle = creer_bulle(&mut editeur, "Sous-bulle");
+    assert!(editeur.points_de(&sous_bulle).is_empty());
+
+    // Fermer / rouvrir : les points sont restitués par rejeu.
+    editeur.enregistrer().expect("enregistrement");
+    let chemin = dossier.join(FICHIER_JOURNAL);
+    let rouvert = Projet::ouvrir(&chemin).expect("réouverture");
+    let editeur_2 = Editeur::nouveau(rouvert);
+    let points = editeur_2.points_de(&systeme);
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0].sens, SensPoint::Entree);
+    assert_eq!(points[0].type_point, "courant");
 }
 
 #[test]

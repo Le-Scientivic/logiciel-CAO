@@ -179,6 +179,28 @@ impl Transaction {
         })
     }
 
+    /// Crée un point de connexion typé sur une bulle (spec-journal
+    /// §7.1). `sens` : `"entree"` ou `"sortie"` ; `type_point` est
+    /// libre (`tension`, `integer`, ...).
+    pub fn creer_point_connexion(
+        &mut self,
+        bulle: &Ref,
+        sens: &str,
+        type_point: &str,
+    ) -> Result<Ref, ErreurTransaction> {
+        let reference = Ref::nouvelle();
+        self.emettre(Action {
+            nom: "creerPointConnexion".into(),
+            arguments: vec![
+                Valeur::Ref(bulle.clone()),
+                Valeur::Texte(sens.into()),
+                Valeur::Texte(type_point.into()),
+            ],
+            sorties: vec![Valeur::Ref(reference.clone())],
+        })?;
+        Ok(reference)
+    }
+
     /// Ajoute une variante à un élément.
     pub fn creer_variante(&mut self, cible: &Ref) -> Result<Ref, ErreurTransaction> {
         let reference = Ref::nouvelle();

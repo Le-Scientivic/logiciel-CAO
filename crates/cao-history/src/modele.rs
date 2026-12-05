@@ -60,6 +60,17 @@ pub struct Realisation {
     pub contenu: Ref,
 }
 
+/// Point de connexion typé sur une bulle (spec-journal §7.1) : entrée
+/// (`"entree"`, affichée à gauche) ou sortie (`"sortie"`, à droite).
+/// Le type du point vit dans le champ `typePoint` de l'objet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointConnexion {
+    /// La bulle porteuse.
+    pub bulle: Ref,
+    /// Le sens : `"entree"` ou `"sortie"`.
+    pub sens: String,
+}
+
 /// Modèle de conception en mémoire.
 ///
 /// Toutes les collections sont ordonnées ([`BTreeMap`]) pour garantir
@@ -86,6 +97,8 @@ pub struct Modele {
     pub traits: BTreeMap<Ref, Trait>,
     /// Points de liaison entre traits.
     pub points: BTreeMap<Ref, PointLiaison>,
+    /// Points de connexion typés sur les bulles (spec-journal §7.1).
+    pub points_connexion: BTreeMap<Ref, PointConnexion>,
     /// Distances par paire d'objets (paire ordonnée par référence).
     pub distances: BTreeMap<(Ref, Ref), f64>,
     /// Réalisations par joint.
@@ -197,6 +210,12 @@ impl Modele {
                 .filter(|(reference, point)| {
                     vivant(reference) && vivant(&point.trait_a) && vivant(&point.trait_b)
                 })
+                .map(|(reference, point)| (reference.clone(), point.clone()))
+                .collect(),
+            points_connexion: self
+                .points_connexion
+                .iter()
+                .filter(|(reference, point)| vivant(reference) && vivant(&point.bulle))
                 .map(|(reference, point)| (reference.clone(), point.clone()))
                 .collect(),
             distances: self
