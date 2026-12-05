@@ -106,11 +106,17 @@ Le Run assemble les codes bash des bulles dans un **fichier programme**, l'exéc
 ### 6.3 Runner et scripts auto-modifiants
 
 - Le conteneur exécute un **runner** bash (entrypoint de l'image MOC) qui **lit le programme ligne par ligne en ré-ouvrant le fichier à chaque ligne** (curseur d'octets). Motif : bash bufferise ses lectures de script de façon non fiable (Unix.SE/SO : comportement dépendant de la version) ; la religne-à-ligne du runner rend les **scripts auto-modifiants** bien définis (une ligne modifie le fichier → les lignes suivantes sont relues modifiées).
+- Le runner **marque les bornes de chaque bulle** dans le programme et met à jour `CAO_BULLE_COURANTE` en entrant dans chaque section.
 - **Variables d'environnement** exposées au conteneur (bouton d'affichage dans l'UI) :
   - `CAO_PROGRAMME` : chemin du fichier programme dans le conteneur ;
   - `CAO_SORTIES` : chemin du fichier `sorties.out` à écrire ;
-  - `CAO_PROJET` : nom du projet (journalisation).
-- Image MOC : base `debian:stable-slim` (bash + coreutils) ; le runner est livré **dans l'image** (Dockerfile versionné dans le dépôt, `app/cao-desktop/docker/` ou `crates/cao-exec/docker/`).
+  - `CAO_PROJET` : nom du projet (journalisation) ;
+  - `CAO_BULLE_COURANTE` : identifiant de la bulle en cours d'exécution (mise à jour par le runner).
+- **Programmes utilitaires livrés dans l'image** (chaînage des bulles) :
+  - `cao-ecrire-sortie "texte"` : ajoute `id_bulle|numéro|texte` dans `$CAO_SORTIES` (id lu dans `$CAO_BULLE_COURANTE`, numéro auto-incrémenté) ;
+  - `cao-derniere-sortie` : imprime le champ `texte` de la **dernière ligne** de `$CAO_SORTIES` — la sortie d'une bulle devient l'entrée de la suivante dans l'ordre d'exécution (ex. `ENTREE=$(cao-derniere-sortie)`).
+  - Évolution possible : `cao-sortie-de <id_bulle>` (lecture par bulle émettrice) si le simple « dernière » ne suffit plus.
+- Image MOC : base `debian:stable-slim` (bash + coreutils) ; le runner et les utilitaires sont livrés **dans l'image** (Dockerfile versionné dans le dépôt, `crates/cao-exec/docker/`).
 
 ### 6.4 Sorties
 

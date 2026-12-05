@@ -130,10 +130,13 @@ Une **bibliothèque** de bulles, accessible par un **volet** latéral, **au nive
   2. elle crée un **conteneur Docker** et y place le fichier ;
   3. un **runner** (script bash livré dans l'image du conteneur) **lit le programme ligne par ligne** et l'exécute ;
   4. avant lancement, l'application expose en **variables d'environnement Docker** les chemins utiles (fichier programme, fichier sorties) — le runner s'en sert ;
-  5. les **sorties** sont écrites par les programmes dans un fichier **`sorties.out`** : sorties **numérotées / avec un identifiant de l'objet lié** (la bulle émettrice) ;
+  5. les **sorties** sont écrites dans un fichier **`sorties.out`** : sorties **numérotées / avec un identifiant de l'objet lié** (la bulle émettrice) — via l'utilitaire `cao-ecrire-sortie` (§ ci-dessous) ;
   6. l'application relit `sorties.out` et **affiche la sortie sous la bulle** concernée.
+- **Programmes utilitaires de l'image** (chaînage des bulles) :
+  - `cao-ecrire-sortie "texte"` : écrit une sortie **au format** dans `sorties.out` (numéro auto, id de la bulle émettrice fourni par le runner via `CAO_BULLE_COURANTE`) ;
+  - `cao-derniere-sortie` : **renvoie la dernière sortie écrite** dans `sorties.out` — la sortie d'une bulle devient ainsi l'**entrée de la bulle suivante** (ex. `ENTREE=$(cao-derniere-sortie)`).
 - **Scripts auto-modifiants** : certaines lignes peuvent modifier le fichier programme lui-même. Bash bufferise ses lectures de façon non fiable (comportement dépendant de la version — recherches Unix.SE/SO) ; le runner contourne cela en relisant le fichier à chaque ligne (curseur de position), sans dépendre du buffer de bash.
-- **Variables d'environnement** : un bouton, à côté de l'éditeur de code, affiche leurs **noms** quand on clique dessus.
+- **Variables d'environnement** : un bouton, à côté de l'éditeur de code, affiche leurs **noms** quand on clique dessus. MOC : `CAO_PROGRAMME` (fichier programme), `CAO_SORTIES` (`sorties.out`), `CAO_PROJET` (nom du projet), `CAO_BULLE_COURANTE` (bulle en cours d'exécution, mise à jour par le runner).
 - Références étudiées : Jupyter (sorties numérotées liées à la cellule — même modèle que `sorties.out`), Node-RED (exécution de fonctions dans un runtime), moteurs de workflow (fichiers d'artefacts/outputs). Détail dans `choix-technologiques.md` §7.
 
 ## 5. Import et intégration de données

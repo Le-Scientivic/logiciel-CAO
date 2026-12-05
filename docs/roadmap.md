@@ -95,12 +95,13 @@ Objectif : les codes bash tournent dans Docker, sorties affichées sous les bull
 
 - [ ] **Assemblage** : écriture des programmes des bulles du plateau courant, dans l'ordre, dans un fichier texte (marquage des bornes de chaque bulle).
 - [ ] **Image Docker** MOC : image de base + **runner** bash (lit le programme ligne par ligne en re-ouvrant le fichier — scripts auto-modifiants fiables ; recherches : le buffer de bash n'est pas fiable).
-- [ ] **Variables d'environnement** : chemin du fichier programme, chemin de `sorties.out` (bouton d'affichage des noms : M1).
+- [ ] **Variables d'environnement** : `CAO_PROGRAMME`, `CAO_SORTIES`, `CAO_PROJET`, `CAO_BULLE_COURANTE` (mise à jour par le runner ; bouton d'affichage des noms : M1).
 - [ ] **`sorties.out`** : sorties numérotées / avec id de la bulle émettrice (modèle éprouvé : Jupyter — sorties numérotées liées à la cellule).
+- [ ] **Utilitaires de chaînage** dans l'image : `cao-ecrire-sortie "texte"` (écrit au format, id/numéro automatiques) et `cao-derniere-sortie` (renvoie la dernière sortie écrite) — la sortie d'une bulle devient l'entrée de la suivante.
 - [ ] Relire `sorties.out` et **afficher la sortie sous la bulle** émettrice dans l'app.
 - [ ] Docker absent : message propre (NF-9). Erreurs d'exécution : signalées sous la bulle.
 
-**Critères d'acceptation** : deux bulles avec code début/fin, dont une dont une ligne modifie le fichier programme ; Run → codes exécutés dans l'ordre, sorties affichées sous les bulles correspondantes.
+**Critères d'acceptation** : trois bulles chaînées — la première écrit une sortie, la deuxième la récupère par `$(cao-derniere-sortie)` et en écrit une nouvelle, la troisième l'affiche ; dont une bulle dont une ligne modifie le fichier programme ; Run → codes exécutés dans l'ordre, sorties affichées sous les bulles correspondantes.
 
 ---
 
