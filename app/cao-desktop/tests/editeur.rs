@@ -364,6 +364,31 @@ fn points_de_connexion_plateau_environment_et_bornage() {
     editeur.supprimer_point(&sortie_bulle, "alice", &mut message);
     assert_eq!(editeur.points_de(&systeme).len(), 1);
 
+    // Création depuis l'inspecteur de la bulle (deuxième chemin) :
+    // position par défaut, entrées à gauche, sorties à droite.
+    editeur.creer_point_pour(&systeme, "sortie", "fluide", "alice", &mut message);
+    let points = editeur.points_de(&systeme);
+    assert_eq!(points.len(), 2);
+    let sortie_inspecteur = points[1].0.clone();
+    assert_eq!(points[1].1, SensPoint::Sortie);
+    assert_eq!(
+        editeur.projet().modele.positions.get(&sortie_inspecteur),
+        Some(&(250.0, -60.0)),
+        "première sortie : x = 250, y = -60"
+    );
+
+    // En remontant, les points de la bulle s'affichent sur ses bords
+    // (vue externe).
+    editeur.remonter();
+    let elements = editeur.elements();
+    let bulle_affichee = elements
+        .iter()
+        .find(|element| element.reference == systeme)
+        .expect("la bulle est affichée à la racine");
+    assert_eq!(bulle_affichee.points.len(), 2, "pastilles sur la bulle");
+    assert_eq!(bulle_affichee.points[0].type_point, "courant");
+    assert_eq!(bulle_affichee.points[1].type_point, "fluide");
+
     // Fermer / rouvrir : l'environnement, ses points, le point de la
     // bulle et les positions sont restitués par rejeu.
     editeur.enregistrer().expect("enregistrement");
@@ -371,9 +396,11 @@ fn points_de_connexion_plateau_environment_et_bornage() {
     let editeur_2 = Editeur::nouveau(rouvert);
     assert_eq!(editeur_2.points_du_plateau().len(), 2, "points racine");
     let points_systeme = editeur_2.points_de(&systeme);
-    assert_eq!(points_systeme.len(), 1, "point de la bulle");
+    assert_eq!(points_systeme.len(), 2, "points de la bulle");
     assert_eq!(points_systeme[0].1, SensPoint::Entree);
     assert_eq!(points_systeme[0].2, "courant");
+    assert_eq!(points_systeme[1].1, SensPoint::Sortie);
+    assert_eq!(points_systeme[1].2, "fluide");
     assert_eq!(
         editeur_2.projet().modele.positions.get(&entree_bulle),
         Some(&(190.0, 80.0))

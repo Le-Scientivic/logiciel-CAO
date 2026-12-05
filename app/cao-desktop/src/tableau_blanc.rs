@@ -53,6 +53,17 @@ pub enum SensPoint {
     Sortie,
 }
 
+/// Un point de connexion d'une bulle, affiché sur son bord quand la
+/// bulle est regardée depuis l'extérieur (cdc §4.2).
+pub struct PointBord {
+    /// Référence du point dans le modèle.
+    pub reference: Ref,
+    /// Le sens du point.
+    pub sens: SensPoint,
+    /// L'étiquette du type (`tension`, `integer`, ...).
+    pub type_point: String,
+}
+
 /// Un élément à afficher sur le tableau.
 pub struct ElementAffiche {
     /// Référence de l'objet du modèle.
@@ -61,6 +72,9 @@ pub struct ElementAffiche {
     pub position: (f64, f64),
     /// Le corps de l'élément.
     pub corps: CorpsElement,
+    /// Les points de connexion de la bulle, en pastilles sur ses bords
+    /// (cdc §4.2) ; vide pour un point de connexion.
+    pub points: Vec<PointBord>,
 }
 
 /// Événements produits par le tableau, à traduire en actions.
@@ -205,7 +219,7 @@ impl TableauBlanc {
             let centre = self.monde_vers_ecran(apercu);
             self.dessiner_element(
                 &peintre,
-                &element.corps,
+                element,
                 centre,
                 selection == Some(&element.reference),
             );
@@ -360,10 +374,11 @@ impl TableauBlanc {
     fn dessiner_element(
         &self,
         peintre: &egui::Painter,
-        corps: &CorpsElement,
+        element: &ElementAffiche,
         centre: Pos2,
         selectionne: bool,
     ) {
+        let corps = &element.corps;
         match corps {
             CorpsElement::BulleA0 {
                 contraintes,
@@ -373,6 +388,9 @@ impl TableauBlanc {
                 let taille = corps.taille() * self.zoom;
                 let rect = Rect::from_center_size(centre, taille);
                 self.dessiner_cadre(peintre, rect, selectionne);
+                // Les points de la bulle, en pastilles sur ses bords
+                // quand on la regarde depuis l'extérieur (cdc §4.2).
+                self.dessiner_pastilles(peintre, &element.points, rect);
                 if self.zoom < 0.35 {
                     return;
                 }
@@ -480,6 +498,68 @@ impl TableauBlanc {
             Stroke::new(1.5, Color32::from_rgb(90, 98, 114))
         };
         peintre.rect_stroke(rect, CornerRadius::same(6), contour, StrokeKind::Inside);
+    }
+
+    /// Dessine les pastilles d'un côté du rect : cercle collé au bord,
+    /// étiquette du type vers l'extérieur.
+    fn dessiner_cote_points(
+        &self,
+        peintre: &egui::Painter,
+        points: &[&PointBord],
+        rect: Rect,
+        sens: SensPoint,
+    ) {
+        let pas = rect.height() / (points.len() + 1) as f32;
+        for (index, point) in points.iter().enumerate() {
+            let centre = Pos2::new(
+                match sens {
+                    SensPoint::Entree => rect.left(),
+                    SensPoint::Sortie => rect.right(),
+                },
+                rect.top() + pas * (index + 1) as f32,
+            );
+            let couleur = match sens {
+                SensPoint::Entree => Color32::from_rgb(255, 190, 100),
+                SensPoint::Sortie => Color32::from_rgb(140, 220, 160),
+            };
+            peintre.circle_filled(centre, 4.5 * self.zoom, couleur);
+            if self.zoom >= 0.35 && !point.type_point.is_empty() {
+                peintre.text(
+                    Pos2::new(
+                        match sens {
+                            SensPoint::Entree => rect.left() - 8.0 * self.zoom,
+                            SensPoint::Sortie => rect.right() + 8.0 * self.zoom,
+                        },
+                        centre.y,
+                    ),
+                    match sens {
+                        SensPoint::Entree => egui::Align2::RIGHT_CENTER,
+                        SensPoint::Sortie => egui::Align2::LEFT_CENTER,
+                    },
+                    &point.type_point,
+                    FontId::proportional(10.0 * self.zoom),
+                    couleur,
+                );
+            }
+        }
+    }
+
+    /// Pastilles des points d'une bulle, regardée depuis l'extérieur
+    /// (cdc §4.2) : entrées à gauche, sorties à droite.
+    fn dessiner_pastilles(&self, peintre: &egui::Painter, points: &[PointBord], rect: Rect) {
+        if points.is_empty() {
+            return;
+        }
+        let entrees: Vec<_> = points
+            .iter()
+            .filter(|point| point.sens == SensPoint::Entree)
+            .collect();
+        let sorties: Vec<_> = points
+            .iter()
+            .filter(|point| point.sens == SensPoint::Sortie)
+            .collect();
+        self.dessiner_cote_points(peintre, &entrees, rect, SensPoint::Entree);
+        self.dessiner_cote_points(peintre, &sorties, rect, SensPoint::Sortie);
     }
 }
 
