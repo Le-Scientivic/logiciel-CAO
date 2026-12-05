@@ -18,7 +18,7 @@
 | M1 | Application unifiée : un projet, pas de modes ; bulles enrichies (paramètres libres, code bash début/fin) | **Terminée** (interface à valider à la main) |
 | M2 | Points de connexion typés (gauche/droite) + héritage dans le tableau enfant | **Terminée** (interface à valider à la main) |
 | M3 | Câbles routables : outil de tracé, nœuds, segments droit/courbé (spline tangente) | **Terminée** (interface à valider à la main) |
-| M4 | Bibliothèque applicative : volet, fonctions, dépendances | À venir |
+| M4 | Bibliothèque applicative : volet, fonctions, dépendances | **Terminée** (interface à valider à la main) |
 | M5 | Exécution : Run, Docker, runner, variables d'environnement, sorties.out, affichage sous bulle | À venir |
 | S2 | Synchronisation type git (push/pull + fusion assistée) | À venir |
 | + | Domaines spécialisés (schéma cinématique, électronique, 3D) sur le socle | Reprise ultérieure |
@@ -83,13 +83,13 @@ Objectif : remplacer l'ancien outil « connecter » par le tracé de traits rout
 
 Objectif : des bulles réutilisables entre projets, en fonctions avec dépendances.
 
-- [ ] Volet **bibliothèque** (niveau application : dossier `~/.cao/bibliotheque/`).
-- [ ] **Enregistrer** une bulle : paramètres de base + nouveaux paramètres + code début/fin + sous-bulles.
-- [ ] Représentation **fonction** : nom, paramètres, retours, assemblage (séquence d'appels de fonctions bibliothèque + opérations de base).
-- [ ] **Dépendances** : import dans le projet des composants utilisés ; fermeture transitive des dépendances de bibliothèque.
-- [ ] **Insérer** depuis le volet : instancie la structure complète dans le projet.
+- [x] Volet **bibliothèque** (niveau application : dossier `~/.cao/bibliotheque/`).
+- [x] **Enregistrer** une bulle : paramètres de base + nouveaux paramètres + code début/fin + points (entrées = paramètres, sorties = retours) + sous-bulles. Version incrémentée au ré-enregistrement.
+- [x] Représentation **fonction** : nom, paramètres, retours, assemblage (séquence d'appels de fonctions bibliothèque + opérations de base) ; sous-bulles insérées sauvées comme appels (marqueurs `~fonction`/`~version`).
+- [x] **Dépendances** : import dans le projet des composants utilisés ; fermeture transitive dans le manifeste `bibliotheque.json` ; cycles refusés.
+- [x] **Insérer** depuis le volet : instancie la structure complète dans le projet par les actions du journal (la bibliothèque n'entre jamais dans le journal).
 
-**Critères d'acceptation** : enregistrer une bulle à 2 niveaux qui en utilise une autre de la bibliothèque ; l'insérer dans un second projet ; le second projet importe les deux dépendances transitives.
+**Critères d'acceptation** : enregistrer une bulle à 2 niveaux qui en utilise une autre de la bibliothèque ; l'insérer dans un second projet ; le second projet importe les deux dépendances transitives. — **Terminée** (tests : roundtrip version, extraction + dépendances, instanciation/rejeu, cycle refusé, enregistrement/insertion/manifeste desktop).
 
 ## Phase M5 — Exécution (Run)
 

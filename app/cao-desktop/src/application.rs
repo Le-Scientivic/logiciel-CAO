@@ -9,10 +9,14 @@ use crate::tableau_blanc::{
     CableAffiche, CorpsElement, ElementAffiche, EvenementTableau, Outil, PointBord, SensPoint,
     TableauBlanc,
 };
+use cao_biblio::{
+    ecrire_manifeste, extraire, fermeture, fusion_imports, instancier, lire_manifeste, Bibliotheque,
+};
 use cao_history::Transaction;
 use cao_model::{Ref, TypeObjet};
 use egui::Vec2;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Champs A0 de base, éditables dans l'inspecteur (cdc §4.1).
@@ -127,6 +131,10 @@ pub struct Editeur {
     /// Affichage des noms des variables d'exécution.
     vars_visibles: bool,
     journal_visible: bool,
+    /// La bibliothèque applicative (cdc §4.5).
+    bibliotheque: Bibliotheque,
+    /// Les noms des fonctions enregistrées (cache du volet).
+    bibliotheque_noms: Vec<String>,
     /// Demande de retour au choix du projet (traitée hors de l'emprunt).
     demande_retour: bool,
 }
@@ -152,8 +160,27 @@ impl Editeur {
             cle_titre: String::new(),
             vars_visibles: false,
             journal_visible: true,
+            bibliotheque: Bibliotheque::par_defaut(),
+            bibliotheque_noms: Vec::new(),
             demande_retour: false,
         }
+    }
+
+    /// Pointe l'éditeur sur une autre bibliothèque (tests) et
+    /// recharge la liste.
+    pub fn definir_bibliotheque(&mut self, chemin: &Path) {
+        self.bibliotheque = Bibliotheque::ouvrir(chemin);
+        self.recharger_bibliotheque();
+    }
+
+    /// Relit la liste des fonctions de la bibliothèque.
+    pub fn recharger_bibliotheque(&mut self) {
+        self.bibliotheque_noms = self.bibliotheque.lister();
+    }
+
+    /// Les noms des fonctions de la bibliothèque (volet).
+    pub fn noms_bibliotheque(&self) -> &[String] {
+        &self.bibliotheque_noms
     }
 
     /// La sélection courante, le cas échéant.
@@ -1122,6 +1149,104 @@ impl Editeur {
         }
     }
 
+    /// Enregistre la bulle sélectionnée dans la bibliothèque
+    /// applicative (cdc §4.5) : elle devient une fonction réutilisable
+    /// dans tous les projets. La bibliothèque n'entre jamais dans le
+    /// journal du projet.
+    pub fn enregistrer_dans_bibliotheque(&mut self, message: &mut Option<Message>) {
+        let Some(reference) = self.selection.clone() else {
+            signaler(message, "sélectionnez une bulle à enregistrer.", true);
+            return;
+        };
+        let est_bulle = self
+            .projet
+            .modele
+            .objet_vivant(&reference)
+            .is_some_and(|objet| objet.type_objet == TypeObjet::BulleA0);
+        if !est_bulle {
+            signaler(message, "seule une bulle peut être enregistrée.", true);
+            return;
+        }
+        let tampon = self.tampon_nom.trim().to_string();
+        let nom = if tampon.is_empty() {
+            self.projet
+                .modele
+                .objet_vivant(&reference)
+                .and_then(|objet| objet.nom.clone())
+                .unwrap_or_default()
+        } else {
+            tampon
+        };
+        let Some(mut fonction) = extraire(&self.projet.modele, &reference) else {
+            signaler(
+                message,
+                "bulle illisible : enregistrement impossible.",
+                true,
+            );
+            return;
+        };
+        fonction.nom = nom;
+        let nom = fonction.nom.clone();
+        if let Err(erreur) = self.bibliotheque.enregistrer(&fonction) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.recharger_bibliotheque();
+        signaler(
+            message,
+            format!("« {nom} » enregistrée dans la bibliothèque."),
+            false,
+        );
+    }
+
+    /// Insère une fonction de bibliothèque sur le plateau courant : la
+    /// structure est rejouée par les actions habituelles du journal
+    /// (spec-journal §7) et le manifeste `bibliotheque.json` du projet
+    /// est mis à jour (fermeture transitive des dépendances).
+    pub fn inserer_de_bibliotheque(
+        &mut self,
+        nom: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let plateau = self.plateau();
+        let position = decale_new(self.projet.enfants_vivants(&plateau).len());
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        let racine = match instancier(
+            &mut transaction,
+            &self.bibliotheque,
+            nom,
+            &plateau,
+            position,
+        ) {
+            Ok(racine) => racine,
+            Err(erreur) => {
+                signaler(message, erreur.to_string(), true);
+                return;
+            }
+        };
+        let imports = match fermeture(&self.bibliotheque, nom) {
+            Ok(imports) => imports,
+            Err(erreur) => {
+                signaler(message, erreur.to_string(), true);
+                return;
+            }
+        };
+        let dossier = self
+            .projet
+            .chemin
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let manifeste = fusion_imports(&lire_manifeste(&dossier), &imports);
+        if let Err(erreur) = ecrire_manifeste(&dossier, &manifeste) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+        self.selection = Some(racine);
+    }
+
     fn appliquer(&mut self, transaction: Transaction, message: &mut Option<Message>) {
         if let Err(erreur) = self.projet.appliquer(transaction) {
             signaler(message, erreur.to_string(), true);
@@ -1319,6 +1444,12 @@ fn afficher_editeur(
             ui.checkbox(&mut editeur.journal_visible, "Journal");
         });
     });
+
+    egui::Panel::left("bibliotheque")
+        .default_size(220.0)
+        .show(ui, |ui| {
+            afficher_bibliotheque(ui, editeur, auteur, message);
+        });
 
     egui::Panel::right("panneaux")
         .default_size(340.0)
@@ -1540,6 +1671,36 @@ fn afficher_barre_outils(
     });
 }
 
+/// Volet bibliothèque applicative (cdc §4.5) : liste des fonctions
+/// enregistrées, insertion sur le plateau courant.
+fn afficher_bibliotheque(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    ui.heading("Bibliothèque");
+    if ui.button("Recharger").clicked() {
+        editeur.recharger_bibliotheque();
+    }
+    ui.add_space(4.0);
+    let noms = editeur.bibliotheque_noms.clone();
+    if noms.is_empty() {
+        ui.small("(vide — enregistrez une bulle)");
+        return;
+    }
+    for nom in &noms {
+        ui.horizontal(|ui| {
+            ui.label(nom);
+            if ui.button("Insérer").clicked() {
+                editeur.inserer_de_bibliotheque(nom, auteur, message);
+            }
+        });
+    }
+    ui.add_space(4.0);
+    ui.small("Insertion : les imports sont notés dans bibliotheque.json du projet.");
+}
+
 fn afficher_inspecteur(
     ui: &mut egui::Ui,
     editeur: &mut Editeur,
@@ -1736,6 +1897,12 @@ fn afficher_inspecteur(
     ui.add_space(8.0);
     if ui.button("Supprimer la bulle").clicked() {
         editeur.supprimer_selection(auteur, message);
+    }
+    ui.add_space(4.0);
+    // Bibliothèque applicative (cdc §4.5) : la bulle sélectionnée
+    // devient une fonction réutilisable dans tous les projets.
+    if ui.button("Enregistrer dans la bibliothèque").clicked() {
+        editeur.enregistrer_dans_bibliotheque(message);
     }
 }
 

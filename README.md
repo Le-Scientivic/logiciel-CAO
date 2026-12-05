@@ -21,7 +21,7 @@ Caractéristiques fondatrices :
 
 ## État du projet
 
-Socle terminé et testé : format `fmlog` (parseur, round-trip), moteur d'historique complet dans `cao-history` (rejeu déterministe, transactions, fusion sémantique, compaction). **M1-M3 terminées** : application unifiée (un projet, pas de modes), bulles A0 enrichies (paramètres libres, code bash début/fin, variables d'exécution), points de connexion typés déplaçables (outil + inspecteur, objet environnement) et **câbles routables** (tracé sortie → nœuds → entrée, segments droit/courbé spline tangente). Phases M4 (bibliothèque) et M5 (exécution Docker) à venir — voir la feuille de route.
+Socle terminé et testé : format `fmlog` (parseur, round-trip), moteur d'historique complet dans `cao-history` (rejeu déterministe, transactions, fusion sémantique, compaction). **M1-M4 terminées** : application unifiée (un projet, pas de modes), bulles A0 enrichies (paramètres libres, code bash début/fin, variables d'exécution), points de connexion typés déplaçables (outil + inspecteur, objet environnement), **câbles routables** (tracé sortie → nœuds → entrée, segments droit/courbé spline tangente) et **bibliothèque applicative** (volet, enregistrement d'une bulle en fonction versionnée, dépendances transitives notées dans `bibliotheque.json`, insertion par le journal). Phase M5 (exécution Docker) à venir — voir la feuille de route.
 
 ## Lancer l'application
 

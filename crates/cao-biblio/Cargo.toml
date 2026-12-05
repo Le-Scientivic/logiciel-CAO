@@ -1,0 +1,20 @@
+[package]
+name = "cao-biblio"
+description = "Bibliothèque applicative de bulles : fonctions JSON, dépendances, import dans les projets"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cao-model = { workspace = true }
+cao-history = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+cao-journal = { workspace = true }
+uuid = { workspace = true }

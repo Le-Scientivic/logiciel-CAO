@@ -12,6 +12,7 @@ workspace = true
 cao-model = { workspace = true }
 cao-journal = { workspace = true }
 cao-history = { workspace = true }
+cao-biblio = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
 rfd = { workspace = true }

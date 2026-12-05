@@ -617,3 +617,94 @@ fn variantes_du_conteneur_courant() {
         "la bulle de la variante n'est pas dans la vue principale"
     );
 }
+
+#[test]
+fn bibliotheque_enregistrement_insertion_et_manifeste() {
+    let lib = dossier_test("biblio-lib");
+    let dossier = dossier_test("biblio-projet");
+    let projet = Projet::nouveau(&dossier, "alice").expect("projet");
+    let mut editeur = Editeur::nouveau(projet);
+    editeur.definir_bibliotheque(&lib);
+
+    // Une bulle « Pompe » : une sous-bulle et un point d'entrée.
+    let pompe = creer_bulle(&mut editeur, "Pompe");
+    entrer(&mut editeur, &pompe);
+    let moteur = creer_bulle(&mut editeur, "Moteur");
+    editeur.choisir_outil(Outil::Point(SensPoint::Entree));
+    editeur.saisir_type_point("tension");
+    let mut message = None;
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-250.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    assert_eq!(editeur.points_du_plateau().len(), 1);
+
+    // Enregistrement de la bulle sélectionnée dans la bibliothèque.
+    editeur.remonter();
+    editeur.traiter_evenement(
+        EvenementTableau::Selection(pompe.clone()),
+        "alice",
+        &mut None,
+    );
+    editeur.saisir_nom("Pompe");
+    editeur.enregistrer_dans_bibliotheque(&mut message);
+    assert!(lib.join("Pompe.json").exists(), "fichier de la fonction");
+    assert!(editeur.noms_bibliotheque().contains(&"Pompe".to_string()));
+    let _ = moteur;
+
+    // Second projet, même bibliothèque : insertion de « Pompe ».
+    let dossier_2 = dossier_test("biblio-projet-2");
+    let projet_2 = Projet::nouveau(&dossier_2, "bob").expect("projet 2");
+    let mut editeur_2 = Editeur::nouveau(projet_2);
+    editeur_2.definir_bibliotheque(&lib);
+    let mut message = None;
+    editeur_2.inserer_de_bibliotheque("Pompe", "bob", &mut message);
+
+    let elements = editeur_2.elements();
+    assert_eq!(elements.len(), 1, "la bulle insérée est sur le plateau");
+    let inseree = elements[0].reference.clone();
+    assert_eq!(
+        editeur_2
+            .projet()
+            .modele
+            .objet_vivant(&inseree)
+            .and_then(|objet| objet.nom.clone()),
+        Some("Pompe".to_string()),
+        "la racine porte le nom de la fonction"
+    );
+    assert_eq!(
+        editeur_2.projet().modele.champs.get(&inseree).unwrap()["~fonction"],
+        "Pompe",
+        "marqueur de provenance"
+    );
+
+    // Le contenu suit : sous-bulle + point de connexion.
+    entrer(&mut editeur_2, &inseree);
+    let enfants = editeur_2.projet().enfants_vivants(&inseree);
+    assert_eq!(enfants.len(), 2, "une sous-bulle et un point");
+    assert_eq!(editeur_2.points_du_plateau().len(), 1);
+
+    // Le manifeste d'imports vit à côté du journal du projet.
+    let manifeste_texte =
+        std::fs::read_to_string(dossier_2.join("bibliotheque.json")).expect("manifeste");
+    assert!(manifeste_texte.contains("Pompe"), "import noté");
+
+    // La réouverture du projet rejoue l'insertion.
+    editeur_2.remonter();
+    editeur_2.enregistrer().expect("enregistrement sur disque");
+    let rouvert = Projet::ouvrir(&dossier_2.join(FICHIER_JOURNAL)).expect("réouverture");
+    assert_eq!(
+        rouvert.enfants_vivants(&rouvert.racine.clone()).len(),
+        1,
+        "la bulle insérée est reconstituée par rejeu"
+    );
+    assert!(
+        rouvert
+            .enfants_vivants(&rouvert.racine.clone())
+            .contains(&inseree),
+        "même référence après rejeu"
+    );
+}

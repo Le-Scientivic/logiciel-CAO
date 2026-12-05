@@ -4,6 +4,7 @@ members = [
     "crates/cao-model",
     "crates/cao-journal",
     "crates/cao-history",
+    "crates/cao-biblio",
     "app/cao-desktop",
 ]
 
@@ -15,12 +16,15 @@ edition = "2021"
 cao-model = { path = "crates/cao-model" }
 cao-journal = { path = "crates/cao-journal" }
 cao-history = { path = "crates/cao-history" }
+cao-biblio = { path = "crates/cao-biblio" }
 uuid = { version = "1", features = ["v7"] }
 thiserror = "2"
 chrono = { version = "0.4", features = ["clock"] }
 eframe = "0.38"
 egui = "0.38"
 rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -41,7 +41,7 @@ Au lancement : **sélection ou création du projet** (pas de page de modes). Le 
 | **Historique collaboratif** | Journal d'actions intégré au fichier, fusion, compaction (§3) | Implémenté et testé (`cao-journal`, `cao-history`) |
 | **Tableau blanc** | Canevas pan/zoom, bulles, navigation par niveaux | À reconstruire sur la base de l'existant archivé |
 | **Points de connexion + câbles** | Interconnexions typées entre bulles (§4.2, §4.3) | À construire |
-| **Bibliothèque applicative** | Volet de bulles réutilisables, fonctions, dépendances (§4.5) | À construire |
+| **Bibliothèque applicative** | Volet de bulles réutilisables, fonctions, dépendances (§4.5) | Implémenté et testé (`cao-biblio`) |
 | **Exécution** | Run des codes bash en conteneur Docker, sorties (§4.6) | À construire |
 | **Import de données externes** | Intégration de fichiers venant d'autres outils | Différé (hors MOC) |
 
@@ -117,12 +117,15 @@ Deux flèches de navigation ‹ ›, un titre, un compteur « 1/8 » — par niv
 
 Une **bibliothèque** de bulles, accessible par un **volet** latéral, **au niveau de l'application** (pas du projet) : un même type de bulle est réutilisable dans différents projets.
 
-- **Enregistrement** : une bulle peut être enregistrée dans la bibliothèque. On enregistre : les paramètres de base, les nouveaux paramètres, le code bash début et de fin, et **les bulles contenues** (toute la sous-structure).
+- **Enregistrement** : une bulle peut être enregistrée dans la bibliothèque. On enregistre : les paramètres de base, les nouveaux paramètres, le code bash début et de fin, et **les bulles contenues** (toute la sous-structure). Les **points d'entrée** de la bulle sont les **paramètres** de la fonction, ses points de **sortie** ses **retours**. Un fichier JSON par fonction, dans `~/.cao/bibliotheque/` (dossier configurable) ; la **version** s'incrémente à chaque ré-enregistrement du même nom.
 - **Représentation en fonctions** : une bulle de bibliothèque devient une **fonction** du fichier projet :
   - le fichier bibliothèque contient : le nom de la fonction, ses paramètres, ce qu'elle retourne, puis **l'assemblage des fonctions nécessaires** pour créer la bulle ;
   - si cette fonction apparaît dans le fichier du projet, l'application va chercher dans la bibliothèque pour effectuer ces fonctions.
-- **Dépendances** : le projet **importe** les composants de bibliothèque qu'il utilise. Si une bulle de bibliothèque utilise elle-même d'autres bulles de bibliothèque, les **dépendances transitives** sont importées aussi (fermeture transitive, modèle « package.json / npm » éprouvé par Node-RED).
-- **Insertion** : depuis le volet, insérer une bulle de bibliothèque instancie sa structure (sous-bulles, ports, codes, paramètres) dans le projet.
+- **Dépendances** : le projet **importe** les composants de bibliothèque qu'il utilise. Si une bulle de bibliothèque utilise elle-même d'autres bulles de bibliothèque, les **dépendances transitives** sont importées aussi (fermeture transitive, modèle « package.json / npm » éprouvé par Node-RED). Concrètement :
+  - une sous-bulle insérée depuis la bibliothèque porte les marqueurs internes **`~fonction`** (nom) et **`~version`** ; lors d'un nouvel enregistrement, elle est sauvée comme **appel** (surcharges locales seulement — sa structure vit dans la bibliothèque) ;
+  - le **manifeste `bibliotheque.json`**, à côté du journal du projet, note les imports (union par fonction, version maximale) ;
+  - les **cycles** de dépendances sont refusés.
+- **Insertion** : depuis le volet, insérer une bulle de bibliothèque instancie sa structure (sous-bulles, ports, codes, paramètres) dans le projet — **par les actions habituelles du journal** (spec-journal §7 : la bibliothèque n'entre jamais dans le journal). La bulle racine porte le nom de la fonction.
 
 ### 4.6 Exécution des programmes (Run)
 
