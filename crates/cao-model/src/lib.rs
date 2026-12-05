@@ -119,6 +119,10 @@ pub enum TypeObjet {
     /// Point de connexion typé sur une bulle (spec-journal §7.1) :
     /// entrée (gauche) ou sortie (droite).
     PointConnexion,
+    /// Conteneur invisible de premier niveau portant les points de
+    /// connexion de l'environnement du projet (spec-journal §7.1) :
+    /// les interactions du système avec le monde extérieur.
+    Environnement,
 }
 
 impl TypeObjet {
@@ -134,6 +138,7 @@ impl TypeObjet {
             Self::Point => "point",
             Self::Representation3D => "representation3d",
             Self::PointConnexion => "pointConnexion",
+            Self::Environnement => "environnement",
         }
     }
 
@@ -149,6 +154,7 @@ impl TypeObjet {
             "point" => Self::Point,
             "representation3d" => Self::Representation3D,
             "pointConnexion" => Self::PointConnexion,
+            "environnement" => Self::Environnement,
             _ => return None,
         })
     }
@@ -205,6 +211,7 @@ mod tests {
             TypeObjet::Point,
             TypeObjet::Representation3D,
             TypeObjet::PointConnexion,
+            TypeObjet::Environnement,
         ] {
             let retour =
                 TypeObjet::depuis_identifiant(type_objet.identifiant()).expect("identifiant connu");

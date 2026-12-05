@@ -22,3 +22,6 @@ alice@2025-06-01T10:18:00Z creerPoint(trait-1)(trait-2)(50)(25)(0):(point-1);
 alice@2025-06-01T10:19:00Z creerPointConnexion(bulle-1)("entree")("energieMeca"):(connexion-1);
 alice@2025-06-01T10:20:00Z creerPointConnexion(bulle-1)("sortie")("fluide"):(connexion-2);
 alice@2025-06-01T10:21:00Z definirChamp(connexion-1)("typePoint")("tension"):();
+alice@2025-06-01T10:22:00Z creerObjet(racine)("environnement"):(environnement-1);
+alice@2025-06-01T10:23:00Z creerPointConnexion(environnement-1)("entree")("lumiere"):(connexion-3);
+alice@2025-06-01T10:24:00Z deplacerObjet(connexion-3)(-200)(0):();

@@ -96,7 +96,7 @@ Chaque entrée porte obligatoirement :
 | `supprimerObjet` | `supprimerObjet(refObjet):()` | Supprime l'objet et sa descendance **du modèle** ; l'action reste dans le journal |
 | `definirChamp` | `definirChamp(refObjet)("champ")("valeur"):()` | Affecte un champ nommé (contraintes A0, action, titre, etc.) |
 
-Types d'objets v1 (`"typeObjet"`) : `conteneur` (tableau blanc / projet), `bulleA0`, `fleche`, `variante`, `joint`, `trait`, `point`, `representation3d`.
+Types d'objets v1 (`"typeObjet"`) : `conteneur` (tableau blanc / projet), `bulleA0`, `fleche`, `variante`, `joint`, `trait`, `point`, `representation3d`. Types v2 (MOC, §7) : `pointConnexion` (créé par `creerPointConnexion`), `environnement` (créé par `creerObjet`, unique par projet, invisible — porte les points de connexion de la vue initiale).
 
 Champs v1 pour `definirChamp` : `action` (fonction réalisée), `contrainteEnergie`, `contrainteConfiguration`, `contrainteReglage`, `contrainteExploitation`, `elementRealisateur`, `titre`, `nature`, `typeComposant`, `rotation`, `fiche`, et les broches `broche.E*` / `broche.S*` (`entree` / `sortie`).
 
@@ -147,10 +147,11 @@ Actions nécessaires au MOC (points de connexion, câbles routables, code bash).
 
 | Action | Signature | Sémantique |
 |---|---|---|
-| `creerPointConnexion` | `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` | Crée un point d'entrée (`"entree"`) ou de sortie (`"sortie"`) sur une bulle A0 vivante ; `"type"` est libre et non vide (`tension`, `integer`, `energieMeca`...) |
+| `creerPointConnexion` | `creerPointConnexion(refProprietaire)("sens")("type"):(refPoint)` | Crée un point d'entrée (`"entree"`) ou de sortie (`"sortie"`) ; le propriétaire est une **bulle A0** (le plateau regardé) ou l'**environnement** ; `"type"` est libre et non vide (`tension`, `integer`, `energieMeca`...) |
 
-- Le point vit dans la bulle (parent), comme l'élément réalisateur ; il est masqué du plateau de décomposition et affiché sur les bords (gauche entrées, droite sorties). Les points du conteneur visité s'affichent en bords du tableau enfant (héritage, cdc §4.2).
+- Le point vit dans son propriétaire (parent). Il est affiché **sur le tableau blanc, comme une bulle** : position propre via `deplacerObjet`, déplaçable, indépendant de la vue. Le sens est immuable ; l'application garantit l'ordre gauche/droite (une sortie jamais à gauche d'une entrée du même plateau, et réciproquement) en **bornant** les positions au déplacement comme à la création.
 - Le type du point vit dans son champ `typePoint` (posé par `creerPointConnexion`, redéfini par `definirChamp(refPoint)("typePoint")("nouveauType")`) ; suppression par `supprimerObjet` (le point n'a pas de contenu, pas de cascade au-delà de lui-même).
+- **Environnement** : objet de type `environnement` (créé par `creerObjet`, invisible, jamais affiché comme élément), unique par projet (un seul vivant). Dans la vue initiale, l'application y range les points placés : ce sont les interactions du système avec le monde extérieur.
 
 ### 7.2 Câbles routables
 

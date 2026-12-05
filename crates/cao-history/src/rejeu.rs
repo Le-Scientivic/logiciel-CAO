@@ -47,7 +47,10 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
             let type_texte = texte_argument(action, 1)?;
             let type_objet = TypeObjet::depuis_identifiant(type_texte)
                 .ok_or_else(|| format!("type d'objet inconnu : \"{type_texte}\""))?;
-            if !matches!(type_objet, TypeObjet::Conteneur | TypeObjet::BulleA0) {
+            if !matches!(
+                type_objet,
+                TypeObjet::Conteneur | TypeObjet::BulleA0 | TypeObjet::Environnement
+            ) {
                 return Err(format!(
                     "le type \"{type_texte}\" se crée par une action dédiée (creerJoint, creerPointConnexion, ...)"
                 ));
@@ -55,6 +58,17 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
             let reference = ref_sortie(action, 0)?;
             verifier_reference_nouvelle(modele, reference)?;
             let parent = conteneur_vivant(modele, conteneur)?;
+            // L'environnement, invisible, porte les points de connexion
+            // de la vue initiale : un seul par projet, créé dans le
+            // conteneur racine par l'application.
+            if type_objet == TypeObjet::Environnement
+                && modele
+                    .objets
+                    .values()
+                    .any(|objet| objet.type_objet == TypeObjet::Environnement && !objet.supprime)
+            {
+                return Err("un seul environnement par projet".to_string());
+            }
             modele.creer(Objet {
                 id: reference.clone(),
                 type_objet,
@@ -191,9 +205,12 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
             let porteuse = modele
                 .objet_vivant(bulle)
                 .ok_or_else(|| format!("bulle introuvable ou supprimée : {bulle}"))?;
-            if porteuse.type_objet != TypeObjet::BulleA0 {
+            if !matches!(
+                porteuse.type_objet,
+                TypeObjet::BulleA0 | TypeObjet::Environnement
+            ) {
                 return Err(format!(
-                    "un point de connexion vit sur une bulle A0, pas sur : {bulle}"
+                    "un point de connexion vit sur une bulle A0 ou l'environnement, pas sur : {bulle}"
                 ));
             }
             if sens != "entree" && sens != "sortie" {

@@ -154,6 +154,7 @@ fn code_bash_multiligne_est_stocke_et_signale_sur_la_bulle() {
 fn corps_a_code(corps: &CorpsElement) -> bool {
     match corps {
         CorpsElement::BulleA0 { a_code, .. } => *a_code,
+        CorpsElement::Point { .. } => false,
     }
 }
 
@@ -228,62 +229,155 @@ fn fermer_rouvrir_restitue_le_tableau_et_les_champs() {
 }
 
 #[test]
-fn points_de_connexion_edition_heritage_et_rouverture() {
+fn points_de_connexion_plateau_environment_et_bornage() {
     let dossier = dossier_test("points");
     let projet = Projet::nouveau(&dossier, "alice").expect("projet");
     let mut editeur = Editeur::nouveau(projet);
-    let systeme = creer_bulle(&mut editeur, "Système");
-    assert!(editeur.points_de(&systeme).is_empty());
 
-    // Deux points : une entrée tension, une sortie fluide.
-    editeur.creer_point_connexion("entree", "tension", "alice", &mut None);
-    editeur.creer_point_connexion("sortie", "fluide", "alice", &mut None);
-    let points = editeur.points_de(&systeme);
+    // Vue initiale : les points placés appartiennent à l'environnement
+    // (invisible), pas à la racine (cdc §4.2).
+    editeur.choisir_outil_point(Some(SensPoint::Entree));
+    editeur.saisir_type_point("lumiere");
+    let mut message = None;
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-300.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    let points = editeur.points_du_plateau();
+    assert_eq!(points.len(), 1, "le point est créé");
+    assert_eq!(points[0].1, SensPoint::Entree);
+    assert_eq!(points[0].2, "lumiere");
+    let entree_env = points[0].0.clone();
+    // Position propre, sur le plateau.
+    assert_eq!(
+        editeur.projet().modele.positions.get(&entree_env),
+        Some(&(-300.0, 0.0))
+    );
+
+    // Le propriétaire est l'objet environnement, enfant de la racine.
+    let parent = editeur
+        .projet()
+        .modele
+        .objet_vivant(&entree_env)
+        .expect("vivant")
+        .parent
+        .clone()
+        .expect("un point a un parent");
+    assert_eq!(
+        editeur
+            .projet()
+            .modele
+            .objet_vivant(&parent)
+            .unwrap()
+            .type_objet,
+        cao_model::TypeObjet::Environnement
+    );
+
+    // Une sortie placée à gauche d'une entrée est bornée à droite.
+    editeur.choisir_outil_point(Some(SensPoint::Sortie));
+    editeur.saisir_type_point("chaleur");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-400.0, 40.0),
+        },
+        "alice",
+        &mut message,
+    );
+    let points = editeur.points_du_plateau();
     assert_eq!(points.len(), 2);
-    assert_eq!(points[0].sens, SensPoint::Entree);
-    assert_eq!(points[0].type_point, "tension");
-    assert_eq!(points[1].sens, SensPoint::Sortie);
-    assert_eq!(points[1].type_point, "fluide");
-
-    // Les pastilles voyagent avec l'élément affiché.
-    let elements = editeur.elements();
-    assert_eq!(elements[0].points.len(), 2);
+    let sortie_env = points[1].0.clone();
+    assert_eq!(
+        editeur.projet().modele.positions.get(&sortie_env),
+        Some(&(-290.0, 40.0)),
+        "la sortie est bornée à droite de l'entrée (marge 10)"
+    );
 
     // Un type vide est refusé.
-    editeur.creer_point_connexion("entree", "  ", "alice", &mut None);
-    assert_eq!(editeur.points_de(&systeme).len(), 2);
+    editeur.saisir_type_point("  ");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (0.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    assert_eq!(editeur.points_du_plateau().len(), 2);
 
-    // Le type se redéfinit (champ typePoint).
-    let entree = points[0].reference.clone();
-    editeur.changer_type_point(&entree, "courant", "alice", &mut None);
-    assert_eq!(editeur.champ_de(&entree, "typePoint"), "courant");
-    assert_eq!(editeur.points_de(&systeme)[0].type_point, "courant");
+    // L'environnement n'apparaît pas sur le tableau : les éléments
+    // sont les bulles et les points.
+    let systeme = creer_bulle(&mut editeur, "Système");
+    let corps: Vec<_> = editeur
+        .elements()
+        .iter()
+        .map(|element| match &element.corps {
+            CorpsElement::BulleA0 { .. } => "bulle",
+            CorpsElement::Point { .. } => "point",
+        })
+        .collect();
+    assert_eq!(corps, vec!["bulle", "point", "point"]);
 
-    // Suppression d'un point : historisée, la pastille disparaît.
-    editeur.supprimer_point(&points[1].reference, "alice", &mut None);
+    // Dans une bulle : les points placés appartiennent à la bulle.
+    entrer(&mut editeur, &systeme);
+    editeur.choisir_outil_point(Some(SensPoint::Sortie));
+    editeur.saisir_type_point("fluide");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (200.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    let sortie_bulle = editeur.points_du_plateau()[0].0.clone();
     assert_eq!(editeur.points_de(&systeme).len(), 1);
 
-    // Héritage : en entrant dans la bulle, ses points restent ceux
-    // que le tableau enfant affiche en bords (cdc §4.2).
-    entrer(&mut editeur, &systeme);
-    assert_eq!(editeur.conteneur_courant(), systeme);
-    let herites = editeur.points_de(&editeur.conteneur_courant());
-    assert_eq!(herites.len(), 1);
-    assert_eq!(herites[0].sens, SensPoint::Entree);
-    // Une sous-bulle vit à côté, sans hériter des points du parent
-    // (ils appartiennent à la bulle, pas au plateau).
-    let sous_bulle = creer_bulle(&mut editeur, "Sous-bulle");
-    assert!(editeur.points_de(&sous_bulle).is_empty());
+    // Déplacer une entrée à droite d'une sortie : bornée à gauche.
+    editeur.choisir_outil_point(Some(SensPoint::Entree));
+    editeur.saisir_type_point("tension");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (0.0, 80.0),
+        },
+        "alice",
+        &mut message,
+    );
+    let entree_bulle = editeur.points_du_plateau()[1].0.clone();
+    editeur.traiter_evenement(
+        EvenementTableau::Deplacement {
+            reference: entree_bulle.clone(),
+            position: (500.0, 80.0),
+        },
+        "alice",
+        &mut message,
+    );
+    assert_eq!(
+        editeur.projet().modele.positions.get(&entree_bulle),
+        Some(&(190.0, 80.0)),
+        "l'entrée ne passe pas à droite de la sortie"
+    );
 
-    // Fermer / rouvrir : les points sont restitués par rejeu.
+    // Le type se redéfinit, le point se supprime.
+    editeur.changer_type_point(&entree_bulle, "courant", "alice", &mut message);
+    assert_eq!(editeur.champ_de(&entree_bulle, "typePoint"), "courant");
+    editeur.supprimer_point(&sortie_bulle, "alice", &mut message);
+    assert_eq!(editeur.points_de(&systeme).len(), 1);
+
+    // Fermer / rouvrir : l'environnement, ses points, le point de la
+    // bulle et les positions sont restitués par rejeu.
     editeur.enregistrer().expect("enregistrement");
-    let chemin = dossier.join(FICHIER_JOURNAL);
-    let rouvert = Projet::ouvrir(&chemin).expect("réouverture");
+    let rouvert = Projet::ouvrir(&dossier.join(FICHIER_JOURNAL)).expect("réouverture");
     let editeur_2 = Editeur::nouveau(rouvert);
-    let points = editeur_2.points_de(&systeme);
-    assert_eq!(points.len(), 1);
-    assert_eq!(points[0].sens, SensPoint::Entree);
-    assert_eq!(points[0].type_point, "courant");
+    assert_eq!(editeur_2.points_du_plateau().len(), 2, "points racine");
+    let points_systeme = editeur_2.points_de(&systeme);
+    assert_eq!(points_systeme.len(), 1, "point de la bulle");
+    assert_eq!(points_systeme[0].1, SensPoint::Entree);
+    assert_eq!(points_systeme[0].2, "courant");
+    assert_eq!(
+        editeur_2.projet().modele.positions.get(&entree_bulle),
+        Some(&(190.0, 80.0))
+    );
 }
 
 #[test]

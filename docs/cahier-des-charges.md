@@ -75,7 +75,6 @@ L'utilisateur travaille sur un **tableau blanc** (pan/zoom). Les éléments sont
 │         ACTION RÉALISÉE             │  ← au centre : ce que fait l'objet
 ├────────────────────────────────────┤
 │ code bash début / code bash fin    │  ← édités dans l'inspecteur
-│ ● E1  ● E2            ● S1  ● S2   │  ← points de connexion (§4.2)
 └────────────────────────────────────┘
 ```
 
@@ -89,12 +88,14 @@ Interactions (inchangées, validées) : clic = sélectionner (édition dans l'in
 
 ### 4.2 Points de connexion (ports)
 
-Les bulles ne se connectent plus par un outil « connecter » global : la connexion passe par des **points de connexion** appartenant aux bulles.
+Les bulles ne se connectent plus par un outil « connecter » global : la connexion passe par des **points de connexion** affichés **sur le tableau blanc, comme les bulles** : chaque point a une **position propre**, se déplace à la souris et ne suit pas la vue (les futures liaisons restent stables quand on pan/zoome).
 
 - Un point a un **sens** : entrée ou sortie.
 - Un point a un **type** libre défini par l'utilisateur : `tension`, `integer`, `energieMeca`, ... (texte arbitraire, affiché comme étiquette).
+- **Ordre gauche/droite garanti** : sur un plateau, une sortie ne peut pas être déplacée à gauche d'une entrée, ni une entrée à droite d'une sortie (le déplacement est **borné**, marge minimale) — les entrées restent à gauche, les sorties à droite.
+- **Outil de création** : des boutons « ← Point d'entrée » / « Point de sortie → » dans la barre d'outils activent l'outil ; chaque clic sur le tableau place un point du sens choisi (le type se saisit à côté). Le point appartient au **plateau regardé** : la bulle dans laquelle on se trouve ; dans la **vue initiale**, il appartient à un objet **environnement**, invisible, qui porte les interactions du système avec le monde extérieur — ainsi on décrit l'environnement avant de plonger dans les bulles.
 - Affichage : les **entrées à gauche** de la bulle, les **sorties à droite**.
-- **Héritage dans le tableau enfant** : quand on entre dans une bulle, ses points de connexion apparaissent **sur le tableau blanc enfant** (petits connecteurs sur les bords) ; les sous-bulles s'y connectent. Un point d'entrée de la bulle parente se connecte **depuis** les sorties des sous-bulles ; un point de sortie **vers** les entrées des sous-bulles.
+- **Dans le tableau enfant** : les points du plateau regardé vivent avec ce plateau ; à l'intérieur d'une bulle, on retrouve les points créés dans cette vue, aux positions choisies. Les câbles (§4.3) relieront les sous-bulles à ces points comme à n'importe quel autre point.
 
 ### 4.3 Câbles routables (traits à nœuds)
 

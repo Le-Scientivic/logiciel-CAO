@@ -17,8 +17,8 @@ fn journal(texte: &str) -> Journal {
 #[test]
 fn exemple_complet_se_rejoue() {
     let modele = rejouer(&journal(EXEMPLE)).expect("le journal d'exemple doit se rejouer");
-    assert_eq!(modele.objets.len(), 14);
-    assert_eq!(modele.vue_vivante().objets.len(), 14);
+    assert_eq!(modele.objets.len(), 16);
+    assert_eq!(modele.vue_vivante().objets.len(), 16);
 
     // Bulle A0 : nom, champ, position, variante.
     let bulle = modele
@@ -97,7 +97,7 @@ fn exemple_complet_se_rejoue() {
     assert_eq!(point.coordonnees, (50.0, 25.0, 0.0));
 
     // Points de connexion typés (spec-journal §7.1).
-    assert_eq!(modele.points_connexion.len(), 2);
+    assert_eq!(modele.points_connexion.len(), 3);
     let connexion_1 = modele
         .points_connexion
         .get(&reference("connexion-1"))
@@ -139,6 +139,24 @@ fn exemple_complet_se_rejoue() {
             .expect("vivant")
             .parent,
         Some(reference("bulle-1"))
+    );
+
+    // Environnement : invisible, porte les points de la vue initiale.
+    let environnement = modele
+        .objet_vivant(&reference("environnement-1"))
+        .expect("environnement-1 vivant");
+    assert_eq!(environnement.type_objet, TypeObjet::Environnement);
+    assert_eq!(environnement.parent, None);
+    let connexion_3 = modele
+        .points_connexion
+        .get(&reference("connexion-3"))
+        .expect("connexion-3");
+    assert_eq!(connexion_3.bulle, reference("environnement-1"));
+    assert_eq!(connexion_3.sens, "entree");
+    assert_eq!(
+        modele.positions.get(&reference("connexion-3")),
+        Some(&(-200.0, 0.0)),
+        "un point de connexion est positionné sur son plateau"
     );
 }
 
@@ -236,6 +254,14 @@ fn entrees_invalides_rejetees_avec_index() {
         (
             concat!(
                 "fmlog v1\n",
+                "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"environnement\"):(e1);\n",
+                "alice@2025-01-01T00:00:01Z creerObjet(racine)(\"environnement\"):(e2);\n",
+            ),
+            "un seul environnement",
+        ),
+        (
+            concat!(
+                "fmlog v1\n",
                 "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
                 "alice@2025-01-01T00:00:01Z creerObjet(p)(\"bulleA0\"):(b);\n",
                 "alice@2025-01-01T00:00:02Z creerPointConnexion(b)(\"gauche\")(\"tension\"):(c);\n",
@@ -263,7 +289,8 @@ fn entrees_invalides_rejetees_avec_index() {
                 || erreur.message.contains("supprimé")
                 || erreur.message.contains("dédiée")
                 || erreur.message.contains("vit sur")
-                || erreur.message.contains("vide"),
+                || erreur.message.contains("vide")
+                || erreur.message.contains("un seul"),
             "cas {cas} : message inattendu : {erreur}"
         );
     }

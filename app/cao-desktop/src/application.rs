@@ -6,7 +6,7 @@
 
 use crate::projet::{ErreurProjet, Projet, FICHIER_JOURNAL};
 use crate::tableau_blanc::{
-    CorpsElement, ElementAffiche, EvenementTableau, PointAffiche, SensPoint, TableauBlanc,
+    CorpsElement, ElementAffiche, EvenementTableau, SensPoint, TableauBlanc,
 };
 use cao_history::Transaction;
 use cao_model::{Ref, TypeObjet};
@@ -42,6 +42,10 @@ const CONTRAINTES_A0: [&str; 4] = [
     "contrainteReglage",
     "contrainteExploitation",
 ];
+
+/// Marge minimale (unités monde) entre une entrée et une sortie :
+/// les entrées restent à gauche des sorties (cdc §4.2).
+const MARGE_SENS: f64 = 10.0;
 
 /// Variables d'environnement exposées aux programmes exécutés
 /// (cdc §4.6, choix-technologiques §6.3). Le bouton de l'inspecteur
@@ -96,12 +100,11 @@ pub struct Editeur {
     tampon_parametre_nom: String,
     /// Tampon de la valeur du prochain paramètre libre.
     tampon_parametre_valeur: String,
-    /// Le prochain point de connexion est-il une entrée ?
-    tampon_point_entree: bool,
-    /// Tampon du type du prochain point de connexion.
+    /// Outil actif : sens du point de connexion à placer, `None` =
+    /// outil sélection (cdc §4.2).
+    outil_point: Option<SensPoint>,
+    /// Tampon du type des prochains points placés.
     tampon_point_type: String,
-    /// Tampons du type de chaque point de connexion de la sélection.
-    tampons_points: BTreeMap<Ref, String>,
     /// Tampon du titre de la variante affichée.
     tampon_titre: String,
     /// Clé de synchronisation du tampon de titre.
@@ -125,9 +128,8 @@ impl Editeur {
             tampons: BTreeMap::new(),
             tampon_parametre_nom: String::new(),
             tampon_parametre_valeur: String::new(),
-            tampon_point_entree: true,
+            outil_point: None,
             tampon_point_type: String::new(),
-            tampons_points: BTreeMap::new(),
             tampon_titre: String::new(),
             cle_titre: String::new(),
             vars_visibles: false,
@@ -224,7 +226,8 @@ impl Editeur {
     /// Les bulles du plateau courant.
     pub fn elements(&self) -> Vec<ElementAffiche> {
         let plateau = self.plateau();
-        self.projet
+        let mut elements: Vec<ElementAffiche> = self
+            .projet
             .enfants_vivants(&plateau)
             .into_iter()
             .filter(|reference| {
@@ -240,7 +243,6 @@ impl Editeur {
                     .collect();
                 let code_debut = self.champ_de(&reference, "codeDebut");
                 let code_fin = self.champ_de(&reference, "codeFin");
-                let points = self.points_de(&reference);
                 ElementAffiche {
                     position: self
                         .projet
@@ -254,18 +256,60 @@ impl Editeur {
                         action: self.champ_de(&reference, "action"),
                         a_code: !code_debut.trim().is_empty() || !code_fin.trim().is_empty(),
                     },
-                    points,
                     reference,
                 }
             })
-            .collect()
+            .collect();
+        // Les points de connexion du plateau (cdc §4.2) : enfants du
+        // propriétaire (environnement à la racine, bulle regardée
+        // sinon), positionnés comme les bulles.
+        for (reference, sens, type_point) in self.points_du_plateau() {
+            elements.push(ElementAffiche {
+                position: self
+                    .projet
+                    .modele
+                    .positions
+                    .get(&reference)
+                    .copied()
+                    .unwrap_or((0.0, 0.0)),
+                corps: CorpsElement::Point { sens, type_point },
+                reference,
+            });
+        }
+        elements
     }
 
-    /// Les points de connexion typés d'une bulle (cdc §4.2, spec-journal
-    /// §7.1) : enfants vivants de type point de connexion.
-    pub fn points_de(&self, bulle: &Ref) -> Vec<PointAffiche> {
+    /// L'objet environnement du projet, s'il existe (cdc §4.2).
+    fn environnement(&self) -> Option<Ref> {
         self.projet
-            .enfants_vivants(bulle)
+            .enfants_vivants(&self.projet.racine)
+            .into_iter()
+            .find(|reference| {
+                self.projet
+                    .modele
+                    .objet_vivant(reference)
+                    .is_some_and(|objet| objet.type_objet == TypeObjet::Environnement)
+            })
+    }
+
+    /// Le propriétaire des points de connexion du plateau courant :
+    /// la bulle regardée, ou l'environnement dans la vue initiale
+    /// (cdc §4.2).
+    fn proprietaire_points(&self) -> Ref {
+        match self.pile.last() {
+            Some(conteneur) => conteneur.clone(),
+            None => self
+                .environnement()
+                .unwrap_or_else(|| self.projet.racine.clone()),
+        }
+    }
+
+    /// Les points de connexion du plateau courant : (référence, sens,
+    /// type), dans l'ordre du journal.
+    pub fn points_du_plateau(&self) -> Vec<(Ref, SensPoint, String)> {
+        let proprietaire = self.proprietaire_points();
+        self.projet
+            .enfants_vivants(&proprietaire)
             .into_iter()
             .filter(|reference| {
                 self.projet
@@ -281,15 +325,47 @@ impl Editeur {
                     .get(&reference)
                     .map(|point| point.sens.clone())
                     .unwrap_or_default();
-                PointAffiche {
-                    sens: if sens == "sortie" {
+                (
+                    reference.clone(),
+                    if sens == "sortie" {
                         SensPoint::Sortie
                     } else {
                         SensPoint::Entree
                     },
-                    type_point: self.champ_de(&reference, "typePoint"),
-                    reference,
-                }
+                    self.champ_de(&reference, "typePoint"),
+                )
+            })
+            .collect()
+    }
+
+    /// Les points de connexion d'un objet donné (tests et cœur).
+    pub fn points_de(&self, proprietaire: &Ref) -> Vec<(Ref, SensPoint, String)> {
+        self.projet
+            .enfants_vivants(proprietaire)
+            .into_iter()
+            .filter(|reference| {
+                self.projet
+                    .modele
+                    .objet_vivant(reference)
+                    .is_some_and(|objet| objet.type_objet == TypeObjet::PointConnexion)
+            })
+            .map(|reference| {
+                let sens = self
+                    .projet
+                    .modele
+                    .points_connexion
+                    .get(&reference)
+                    .map(|point| point.sens.clone())
+                    .unwrap_or_default();
+                (
+                    reference.clone(),
+                    if sens == "sortie" {
+                        SensPoint::Sortie
+                    } else {
+                        SensPoint::Entree
+                    },
+                    self.champ_de(&reference, "typePoint"),
+                )
             })
             .collect()
     }
@@ -314,6 +390,18 @@ impl Editeur {
         self.tampons.insert(champ.to_string(), valeur.to_string());
     }
 
+    /// Sélectionne l'outil de placement de points, `None` = outil
+    /// sélection (tests et barre d'outils).
+    pub fn choisir_outil_point(&mut self, sens: Option<SensPoint>) {
+        self.outil_point = sens;
+    }
+
+    /// Saisit le type des prochains points placés (tests et barre
+    /// d'outils).
+    pub fn saisir_type_point(&mut self, type_point: &str) {
+        self.tampon_point_type = type_point.to_string();
+    }
+
     /// Saisit le tampon du champ nom (tests et inspecteur).
     pub fn saisir_nom(&mut self, nom: &str) {
         self.tampon_nom = nom.to_string();
@@ -336,6 +424,9 @@ impl Editeur {
                 reference,
                 position,
             } => {
+                // Un point de connexion garde les entrées à gauche des
+                // sorties (cdc §4.2) : la position est bornée.
+                let position = self.borner_position_point(&reference, position);
                 let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
                 if let Err(erreur) = transaction.deplacer_objet(&reference, position.0, position.1)
                 {
@@ -356,6 +447,9 @@ impl Editeur {
                 self.appliquer(transaction, message);
                 self.tampon_nom = "Nouvelle bulle".to_string();
                 self.selection = Some(reference);
+            }
+            EvenementTableau::CreationPoint { position } => {
+                self.placer_point(position, auteur, message);
             }
             EvenementTableau::Ouverture(reference) => self.entrer(&reference),
         }
@@ -458,34 +552,109 @@ impl Editeur {
         self.tampons.remove(nom);
     }
 
-    /// Ajoute un point de connexion typé sur la bulle sélectionnée
-    /// (cdc §4.2, spec-journal §7.1). `sens` : `"entree"` ou
-    /// `"sortie"`.
-    pub fn creer_point_connexion(
+    /// Ajoute un point de connexion sur le plateau courant (cdc §4.2,
+    /// spec-journal §7.1) : dans la bulle regardée, ou dans
+    /// l'environnement (créé au besoin) depuis la vue initiale.
+    /// `sens` : `"entree"` ou `"sortie"`.
+    pub fn placer_point(
         &mut self,
-        sens: &str,
-        type_point: &str,
+        position: (f64, f64),
         auteur: &str,
         message: &mut Option<Message>,
     ) {
-        let Some(bulle) = self.selection.clone() else {
+        let Some(sens_point) = self.outil_point else {
             return;
         };
-        let type_point = type_point.trim().to_string();
+        let type_point = self.tampon_point_type.trim().to_string();
         if type_point.is_empty() {
-            signaler(message, "Le type du point de connexion est vide.", true);
+            signaler(
+                message,
+                "Saisissez le type du point (tension, integer, ...) dans la barre d'outils.",
+                true,
+            );
             return;
         }
-        let sens = if sens == "sortie" { "sortie" } else { "entree" };
+        let sens = if sens_point == SensPoint::Sortie {
+            "sortie"
+        } else {
+            "entree"
+        };
         let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
-        match transaction.creer_point_connexion(&bulle, sens, &type_point) {
-            Ok(point) => {
-                self.appliquer(transaction, message);
-                self.tampons_points.insert(point, type_point);
-                self.tampon_point_type.clear();
+        let proprietaire = match self.pile.last() {
+            Some(conteneur) => conteneur.clone(),
+            None => match self.environnement() {
+                Some(environnement) => environnement,
+                None => {
+                    match transaction.creer_objet(&self.projet.racine, TypeObjet::Environnement) {
+                        Ok(environnement) => environnement,
+                        Err(erreur) => {
+                            signaler(message, erreur.to_string(), true);
+                            return;
+                        }
+                    }
+                }
+            },
+        };
+        let point = match transaction.creer_point_connexion(&proprietaire, sens, &type_point) {
+            Ok(point) => point,
+            Err(erreur) => {
+                signaler(message, erreur.to_string(), true);
+                return;
             }
-            Err(erreur) => signaler(message, erreur.to_string(), true),
+        };
+        // Les entrées restent à gauche des sorties dès la création
+        // (le point n'est pas encore dans le modèle : on borne contre
+        // les points déjà présents du plateau).
+        let position = (self.borner_x_point(sens, position.0), position.1);
+        let _ = transaction.deplacer_objet(&point, position.0, position.1);
+        self.appliquer(transaction, message);
+        self.selection = Some(point);
+    }
+
+    /// Borne l'abscisse d'un point du sens donné contre les points
+    /// déjà présents sur le plateau (cdc §4.2) : les entrées restent à
+    /// gauche des sorties.
+    fn borner_x_point(&self, sens: &str, x: f64) -> f64 {
+        let mut x = x;
+        for (reference, sens_voisin, _) in self.points_du_plateau() {
+            let Some((x_voisin, _)) = self.projet.modele.positions.get(&reference) else {
+                continue;
+            };
+            match (sens, sens_voisin) {
+                // Une sortie ne passe pas à gauche d'une entrée.
+                ("sortie", SensPoint::Entree) => x = x.max(x_voisin + MARGE_SENS),
+                // Une entrée ne passe pas à droite d'une sortie.
+                ("entree", SensPoint::Sortie) => x = x.min(x_voisin - MARGE_SENS),
+                _ => {}
+            }
         }
+        x
+    }
+
+    /// Borne la position d'un point pour garder les entrées à gauche
+    /// des sorties sur leur plateau (cdc §4.2).
+    fn borner_position_point(&self, point: &Ref, position: (f64, f64)) -> (f64, f64) {
+        let Some(connexion) = self.projet.modele.points_connexion.get(point) else {
+            return position;
+        };
+        let voisins = self.points_de(&connexion.bulle);
+        let mut x = position.0;
+        for (reference, sens, _) in &voisins {
+            if reference == point {
+                continue;
+            }
+            let Some((x_voisin, _)) = self.projet.modele.positions.get(reference) else {
+                continue;
+            };
+            match (connexion.sens.as_str(), sens) {
+                // Une sortie ne passe pas à gauche d'une entrée.
+                ("sortie", SensPoint::Entree) => x = x.max(x_voisin + MARGE_SENS),
+                // Une entrée ne passe pas à droite d'une sortie.
+                ("entree", SensPoint::Sortie) => x = x.min(x_voisin - MARGE_SENS),
+                _ => {}
+            }
+        }
+        (x, position.1)
     }
 
     /// Change le type d'un point de connexion (champ `typePoint`,
@@ -507,7 +676,7 @@ impl Editeur {
             return;
         }
         self.appliquer(transaction, message);
-        self.tampons_points.insert(point.clone(), type_point);
+        self.tampons.insert("typePoint".to_string(), type_point);
     }
 
     /// Supprime un point de connexion (historisé, spec-journal §7.1).
@@ -518,7 +687,7 @@ impl Editeur {
             return;
         }
         self.appliquer(transaction, message);
-        self.tampons_points.remove(point);
+        self.selection = None;
     }
 
     /// Publie le tampon nom de la sélection.
@@ -626,11 +795,6 @@ impl Editeur {
         }
         for (nom, valeur) in self.parametres_libres(reference) {
             self.tampons.insert(nom, valeur);
-        }
-        self.tampons_points.clear();
-        for point in self.points_de(reference) {
-            self.tampons_points
-                .insert(point.reference, point.type_point);
         }
     }
 
@@ -847,14 +1011,10 @@ fn afficher_editeur(
         afficher_barre_outils(ui, editeur, auteur, message);
         let elements = editeur.elements();
         let selection = editeur.selection.clone();
-        // Héritage : les points du conteneur visité s'affichent en
-        // bords du tableau enfant (cdc §4.2).
-        let points_bord = match editeur.pile.last() {
-            Some(conteneur) => editeur.points_de(conteneur),
-            None => Vec::new(),
-        };
-        editeur.tableau.definir_points_bord(points_bord);
-        let evenements = editeur.tableau.afficher(ui, &elements, selection.as_ref());
+        let outil_point = editeur.outil_point;
+        let evenements = editeur
+            .tableau
+            .afficher(ui, &elements, selection.as_ref(), outil_point);
         for evenement in evenements {
             editeur.traiter_evenement(evenement, auteur, message);
         }
@@ -963,6 +1123,42 @@ fn afficher_barre_outils(
             editeur.traiter_evenement(EvenementTableau::Creation { position }, auteur, message);
         }
         ui.separator();
+        // Outil « point de connexion » (cdc §4.2) : un clic sur le
+        // tableau place un point du sens choisi.
+        if ui
+            .selectable_label(
+                editeur.outil_point == Some(SensPoint::Entree),
+                "← Point d'entrée",
+            )
+            .clicked()
+        {
+            editeur.outil_point = if editeur.outil_point == Some(SensPoint::Entree) {
+                None
+            } else {
+                Some(SensPoint::Entree)
+            };
+        }
+        if ui
+            .selectable_label(
+                editeur.outil_point == Some(SensPoint::Sortie),
+                "Point de sortie →",
+            )
+            .clicked()
+        {
+            editeur.outil_point = if editeur.outil_point == Some(SensPoint::Sortie) {
+                None
+            } else {
+                Some(SensPoint::Sortie)
+            };
+        }
+        if editeur.outil_point.is_some() {
+            egui::TextEdit::singleline(&mut editeur.tampon_point_type)
+                .hint_text("type (tension, integer, ...)")
+                .desired_width(160.0)
+                .show(ui);
+            ui.small("Cliquez le tableau pour placer le point.");
+        }
+        ui.separator();
         ui.label(format!("Zoom : {:.0} %", editeur.tableau.zoom() * 100.0));
         if ui.button("Recadrer").clicked() {
             editeur.tableau.recadrer();
@@ -983,6 +1179,16 @@ fn afficher_inspecteur(
         ui.small("Cliquez une bulle du tableau pour l'éditer.");
         return;
     };
+    // Un point de connexion a son propre inspecteur (cdc §4.2).
+    if editeur
+        .projet
+        .modele
+        .objet_vivant(&reference)
+        .is_some_and(|objet| objet.type_objet == TypeObjet::PointConnexion)
+    {
+        afficher_inspecteur_point(ui, editeur, &reference, auteur, message);
+        return;
+    }
     ui.heading("Bulle sélectionnée");
     ui.monospace(format!("{reference}"));
 
@@ -1053,64 +1259,6 @@ fn afficher_inspecteur(
         }
     });
 
-    // Points de connexion (cdc §4.2) : liste éditable + formulaire.
-    ui.separator();
-    ui.label("Points de connexion :");
-    let points = editeur.points_de(&reference);
-    if points.is_empty() {
-        ui.small("(aucun point)");
-    }
-    for point in points {
-        ui.horizontal(|ui| {
-            ui.label(match point.sens {
-                SensPoint::Entree => "← entrée",
-                SensPoint::Sortie => "sortie →",
-            });
-            let tampon = editeur
-                .tampons_points
-                .entry(point.reference.clone())
-                .or_default();
-            let reponse = egui::TextEdit::singleline(tampon)
-                .desired_width(110.0)
-                .hint_text("type")
-                .show(ui)
-                .response;
-            let reference_point = point.reference.clone();
-            let valeur = tampon.clone();
-            if reponse.lost_focus() {
-                editeur.changer_type_point(&reference_point, &valeur, auteur, message);
-            }
-            if ui.small_button("×").clicked() {
-                editeur.supprimer_point(&point.reference, auteur, message);
-            }
-        });
-    }
-    ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("sens-point")
-            .selected_text(if editeur.tampon_point_entree {
-                "← entrée"
-            } else {
-                "sortie →"
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut editeur.tampon_point_entree, true, "← entrée");
-                ui.selectable_value(&mut editeur.tampon_point_entree, false, "sortie →");
-            });
-        egui::TextEdit::singleline(&mut editeur.tampon_point_type)
-            .hint_text("type (tension, integer, ...)")
-            .desired_width(150.0)
-            .show(ui);
-        if ui.small_button("+ point").clicked() {
-            let sens = if editeur.tampon_point_entree {
-                "entree"
-            } else {
-                "sortie"
-            };
-            let type_point = editeur.tampon_point_type.clone();
-            editeur.creer_point_connexion(sens, &type_point, auteur, message);
-        }
-    });
-
     // Code bash début / fin (cdc §4.1, §4.6).
     ui.separator();
     ui.label("Code bash début :");
@@ -1151,6 +1299,47 @@ fn afficher_inspecteur(
     ui.add_space(8.0);
     if ui.button("Supprimer la bulle").clicked() {
         editeur.supprimer_selection(auteur, message);
+    }
+}
+
+/// Inspecteur d'un point de connexion (cdc §4.2) : sens, type,
+/// position, suppression.
+fn afficher_inspecteur_point(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    reference: &Ref,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    ui.heading("Point de connexion");
+    let sens = editeur
+        .projet
+        .modele
+        .points_connexion
+        .get(reference)
+        .map(|point| point.sens.clone())
+        .unwrap_or_default();
+    ui.label(if sens == "sortie" {
+        "sortie → (gardée à droite des entrées)"
+    } else {
+        "← entrée (gardée à gauche des sorties)"
+    });
+    ui.label("Type :");
+    let tampon = editeur.tampons.entry("typePoint".to_string()).or_default();
+    let reponse = egui::TextEdit::singleline(tampon)
+        .hint_text("type (tension, integer, ...)")
+        .show(ui)
+        .response;
+    if reponse.lost_focus() {
+        let valeur = tampon.clone();
+        editeur.changer_type_point(reference, &valeur, auteur, message);
+    }
+    if let Some(position) = editeur.projet.modele.positions.get(reference) {
+        ui.label(format!("Position : ({:.1}, {:.1})", position.0, position.1));
+    }
+    ui.add_space(8.0);
+    if ui.button("Supprimer le point").clicked() {
+        editeur.supprimer_point(reference, auteur, message);
     }
 }
 

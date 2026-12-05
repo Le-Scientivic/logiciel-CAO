@@ -85,6 +85,17 @@ fn une_transaction_construit_un_etat_complet() {
     transaction
         .creer_point_connexion(&pompe, "gauche", "tension")
         .expect_err("sens inconnu refusé");
+    // L'environnement porte les points de la vue initiale : un seul,
+    // au premier niveau.
+    let environnement = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Environnement)
+        .expect("environnement");
+    transaction
+        .creer_point_connexion(&environnement, "sortie", "chaleur")
+        .expect("point de connexion de l'environnement");
+    transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Environnement)
+        .expect_err("un seul environnement");
 
     assert!(!transaction.est_vide());
     let entrees = transaction.entrees();
@@ -100,7 +111,7 @@ fn une_transaction_construit_un_etat_complet() {
     assert_eq!(modele.fleches.len(), 1);
     assert_eq!(modele.liaisons_joints.len(), 1);
     assert_eq!(modele.points.len(), 1);
-    assert_eq!(modele.points_connexion.len(), 2);
+    assert_eq!(modele.points_connexion.len(), 3);
     assert_eq!(
         modele
             .points_connexion

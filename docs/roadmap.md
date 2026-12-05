@@ -60,9 +60,10 @@ Objectif : l'application reconstruite sans modes ; les bulles portent tout ce qu
 Objectif : des ports typés sur les bulles, visibles et connectables, y compris dans le tableau enfant.
 
 - [x] Actions journal : `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` ; suppression par `supprimerObjet` ; renommage du type par `definirChamp` (spec §7.1 — implémentée dans cao-history, type dans le champ `typePoint`).
-- [x] Inspecteur : ajouter/éditer/supprimer un point (sens entrée/sortie + type libre).
-- [x] Affichage : points en **pastilles à gauche** (entrées) / **à droite** (sorties) de la bulle, étiquette du type.
-- [x] **Héritage** : en entrant dans une bulle, ses points apparaissent sur le tableau enfant (connecteurs de bord) ; les sous-bulles s'y connectent.
+- [x] Inspecteur : point sélectionnable (sens, type éditable, suppression).
+- [x] Affichage : les points sont des **éléments du tableau blanc** comme les bulles — position propre, déplaçables, insensibles au pan/zoom (révision utilisateur) ; boutons d'outil « ← Point d'entrée » / « Point de sortie → » + type.
+- [x] **Ordre garanti** : une sortie ne passe jamais à gauche d'une entrée du même plateau (bornage au déplacement et à la création).
+- [x] **Vue initiale** : un objet **environnement** invisible (unique par projet) porte les points placés à la racine — interactions avec l'environnement avant de plonger (révision utilisateur).
 
 **Critères d'acceptation** : une bulle parente avec 2 entrées et 1 sortie typées ; à l'intérieur, des sous-bulles connectées à ces points ; fermer/rouvrir : restitué. — **Terminée sauf câblage des sous-bulles aux points de bord (c'est l'objet de M3 : les câbles)** ; fermer/rouvrir testé.
 
