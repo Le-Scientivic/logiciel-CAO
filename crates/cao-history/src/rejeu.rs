@@ -190,7 +190,7 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                     fleche_a.type_flux, fleche_b.type_flux
                 ));
             }
-            if deja_relies(&modele.liaisons_fleches, a, b) {
+            if deja_relies(modele, &modele.liaisons_fleches, a, b) {
                 return Err(format!("flèches déjà reliées : {a} et {b}"));
             }
             modele.liaisons_fleches.push((a.clone(), b.clone()));
@@ -282,11 +282,14 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                     "types différents (\"{type_sortie}\" et \"{type_entree}\")"
                 ));
             }
-            if modele
-                .cables
-                .iter()
-                .any(|(_, cable)| cable.sortie == *sortie && cable.entree == *entree)
-            {
+            // La paire est-elle déjà reliée par un câble **vivant** ?
+            // (un câble supprimé reste dans la carte, marqué mort : il
+            // n'empêche pas de retracer la liaison)
+            if modele.cables.iter().any(|(reference, cable)| {
+                modele.objet_vivant(reference).is_some()
+                    && cable.sortie == *sortie
+                    && cable.entree == *entree
+            }) {
                 return Err(format!("points déjà reliés : {sortie} et {entree}"));
             }
             modele.creer(Objet {
@@ -405,8 +408,12 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                 .variantes
                 .get(cible)
                 .ok_or_else(|| format!("aucune variante n'existe pour : {cible}"))?;
-            if !liste.contains(variante) {
-                return Err(format!("{variante} n'est pas une variante de {cible}"));
+            // Une variante supprimée ne s'active plus (elle peut
+            // rester dans la liste, marquée morte).
+            if !liste.contains(variante) || modele.objet_vivant(variante).is_none() {
+                return Err(format!(
+                    "{variante} n'est pas une variante vivante de {cible}"
+                ));
             }
             modele
                 .variante_active
@@ -456,7 +463,7 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
             if a == b {
                 return Err("un joint ne peut être relié à lui-même".to_string());
             }
-            if deja_relies(&modele.liaisons_joints, a, b) {
+            if deja_relies(modele, &modele.liaisons_joints, a, b) {
                 return Err(format!("joints déjà reliés : {a} et {b}"));
             }
             modele.liaisons_joints.push((a.clone(), b.clone()));
@@ -704,8 +711,12 @@ fn trait_vivant(modele: &Modele, reference: &Ref) -> Result<(), String> {
     Ok(())
 }
 
-fn deja_relies(liaisons: &[(Ref, Ref)], a: &Ref, b: &Ref) -> bool {
-    liaisons
-        .iter()
-        .any(|(x, y)| (x == a && y == b) || (x == b && y == a))
+fn deja_relies(modele: &Modele, liaisons: &[(Ref, Ref)], a: &Ref, b: &Ref) -> bool {
+    liaisons.iter().any(|(x, y)| {
+        (x == a && y == b)
+            || (x == b && y == a)
+            // Une liaison entre objets supprimés ne compte plus.
+            && modele.objet_vivant(x).is_some()
+            && modele.objet_vivant(y).is_some()
+    })
 }

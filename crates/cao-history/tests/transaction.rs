@@ -201,6 +201,79 @@ fn les_actions_dune_transaction_se_voient_entre_elles() {
 }
 
 #[test]
+fn une_liaison_supprimee_peut_etre_retacee() {
+    let mut transaction = Transaction::nouvelle("alice", &Modele::default());
+    let environnement = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Environnement)
+        .expect("environnement");
+    let sortie = transaction
+        .creer_point_connexion(&environnement, "sortie", "tension")
+        .expect("sortie");
+    let entree = transaction
+        .creer_point_connexion(&environnement, "entree", "tension")
+        .expect("entrée");
+
+    // Câble supprimé : la même paire se retrace (régression : le
+    // câble mort restait dans la carte et bloquait « déjà reliés »).
+    let cable = transaction
+        .creer_cable(&environnement, &sortie, &entree)
+        .expect("câble");
+    transaction.supprimer_objet(&cable).expect("suppression");
+    transaction
+        .creer_cable(&environnement, &sortie, &entree)
+        .expect("recâblage après suppression");
+
+    // Flèches : une liaison entre flèches supprimées se refait.
+    let fleche_a = transaction
+        .creer_fleche(&sortie, &entree, "x")
+        .expect("flèche a");
+    let fleche_b = transaction
+        .creer_fleche(&entree, &sortie, "x")
+        .expect("flèche b");
+    transaction
+        .relier_fleches(&fleche_a, &fleche_b)
+        .expect("liaison");
+    transaction
+        .supprimer_objet(&fleche_a)
+        .expect("suppression flèche a");
+    let fleche_c = transaction
+        .creer_fleche(&sortie, &entree, "x")
+        .expect("flèche c");
+    transaction
+        .relier_fleches(&fleche_c, &fleche_b)
+        .expect("reliaison après suppression");
+
+    // Joints : idem.
+    let projet = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("projet");
+    let joint_a = transaction.creer_joint(&projet, "pivot").expect("joint a");
+    let joint_b = transaction.creer_joint(&projet, "pivot").expect("joint b");
+    transaction
+        .relier_joints(&joint_a, &joint_b)
+        .expect("liaison");
+    transaction
+        .supprimer_objet(&joint_a)
+        .expect("suppression joint a");
+    let joint_c = transaction.creer_joint(&projet, "pivot").expect("joint c");
+    transaction
+        .relier_joints(&joint_c, &joint_b)
+        .expect("reliaison après suppression");
+
+    // Une variante supprimée ne s'active plus.
+    let bulle = transaction
+        .creer_objet(&projet, TypeObjet::BulleA0)
+        .expect("bulle");
+    let variante = transaction.creer_variante(&bulle).expect("variante");
+    transaction
+        .supprimer_objet(&variante)
+        .expect("suppression variante");
+    transaction
+        .activer_variante(&bulle, &variante)
+        .expect_err("une variante morte ne s'active pas");
+}
+
+#[test]
 fn suppression_en_cascade_depuis_une_transaction() {
     let mut transaction = Transaction::nouvelle("alice", &Modele::default());
     let projet = transaction
