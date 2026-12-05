@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/cao-model", "crates/cao-journal", "crates/cao-history"]
+members = [
+    "crates/cao-model",
+    "crates/cao-journal",
+    "crates/cao-history",
+    "app/cao-desktop",
+]
 
 [workspace.package]
 version = "0.1.0"

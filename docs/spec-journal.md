@@ -166,7 +166,9 @@ Actions nécessaires au MOC (points de connexion, câbles routables, code bash).
 
 ### 7.3 Champs MOC
 
-Champs ajoutés au catalogue libre de `definirChamp` : `codeDebut` / `codeFin` (code bash d'une bulle — l'échappement multi-lignes des littéraux texte doit être figé : proposition, `\n` interprété au rejeu), `typePoint` (type d'un point de connexion), et les paramètres libres de bulles (noms libres, hors préfixe `~`).
+Champs ajoutés au catalogue libre de `definirChamp` : `codeDebut` / `codeFin` (code bash d'une bulle), `typePoint` (type d'un point de connexion), et les paramètres libres de bulles (noms libres, hors préfixe `~`).
+
+**Échappement multi-lignes (figé, implémenté)** : les littéraux texte échappent `\\` (antislash), `\"` (guillemet), `\n` (saut de ligne), `\r` (retour chariot) et `\t` (tabulation) à l'écriture, et les interprètent au rejeu. Le code bash multi-lignes d'une bulle tient donc sur une seule ligne du journal et fait un round-trip exact ; testé dans cao-journal et cao-desktop (test `code_bash_multiligne_est_stocke_et_signale_sur_la_bulle`).
 
 > Note : les entrées de la bibliothèque (fonctions, dépendances) ne sont pas des actions du journal : la bibliothèque vit au niveau de l'application (fichiers dédiés), et l'insertion d'une bulle de bibliothèque **génère** les actions habituelles dans le journal du projet.
 

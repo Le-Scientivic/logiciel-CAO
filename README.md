@@ -21,11 +21,13 @@ Caractéristiques fondatrices :
 
 ## État du projet
 
-Socle terminé et testé : format `fmlog` (parseur, round-trip), moteur d'historique complet dans `cao-history` (rejeu déterministe, transactions, fusion sémantique, compaction). Le MOC redémarre l'application : phases M1 (application unifiée, bulles enrichies) à M5 (exécution Docker) à venir — voir la feuille de route.
+Socle terminé et testé : format `fmlog` (parseur, round-trip), moteur d'historique complet dans `cao-history` (rejeu déterministe, transactions, fusion sémantique, compaction). **M1 terminée** : application unifiée (un projet, pas de modes) avec bulles A0 enrichies — paramètres libres, code bash début/fin, variables d'exécution, variantes. Phases M2 (points de connexion) à M5 (exécution Docker) à venir — voir la feuille de route.
 
 ## Lancer l'application
 
-L'application desktop sera reconstruite en phase M1 (`cargo run -p cao-desktop`).
+```bash
+cargo run -p cao-desktop
+```
 
 Linux requis : Wayland ou X11. Pour le Run (phase M5) : **Docker**.
 

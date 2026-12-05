@@ -1,0 +1,1025 @@
+//! Application unifiée (MOC) : un seul projet, aucun mode séparé.
+//!
+//! Ouverture directe sur le choix du projet, puis éditeur de diagramme
+//! A0 : bulles avec paramètres de base, paramètres libres et code bash
+//! début/fin (cdc §4.1, §4.6).
+
+use crate::projet::{ErreurProjet, Projet, FICHIER_JOURNAL};
+use crate::tableau_blanc::{CorpsElement, ElementAffiche, EvenementTableau, TableauBlanc};
+use cao_history::Transaction;
+use cao_model::{Ref, TypeObjet};
+use egui::Vec2;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+/// Champs A0 de base, éditables dans l'inspecteur (cdc §4.1).
+const CHAMPS_A0: [(&str, &str); 5] = [
+    ("action", "Action réalisée"),
+    ("contrainteEnergie", "Contrainte d'alimentation en énergie"),
+    ("contrainteConfiguration", "Contrainte de configuration"),
+    ("contrainteReglage", "Contrainte de réglage"),
+    ("contrainteExploitation", "Contrainte d'exploitation"),
+];
+
+/// Champs réservés : tout autre champ non vide d'une bulle est un
+/// paramètre libre ajouté par l'utilisateur (cdc §4.1).
+const CHAMPS_RESERVES: [&str; 7] = [
+    "action",
+    "contrainteEnergie",
+    "contrainteConfiguration",
+    "contrainteReglage",
+    "contrainteExploitation",
+    "codeDebut",
+    "codeFin",
+];
+
+/// Ordre d'affichage des contraintes sur la bulle.
+const CONTRAINTES_A0: [&str; 4] = [
+    "contrainteEnergie",
+    "contrainteConfiguration",
+    "contrainteReglage",
+    "contrainteExploitation",
+];
+
+/// Variables d'environnement exposées aux programmes exécutés
+/// (cdc §4.6, choix-technologiques §6.3). Le bouton de l'inspecteur
+/// les affiche à côté des éditeurs de code.
+pub const VARS_EXECUTION: [&str; 4] = [
+    "CAO_PROGRAMME",
+    "CAO_SORTIES",
+    "CAO_PROJET",
+    "CAO_BULLE_COURANTE",
+];
+
+/// Message éphémère affiché en surimpression.
+pub struct Message {
+    texte: String,
+    erreur: bool,
+    expiration: Instant,
+}
+
+fn signaler(message: &mut Option<Message>, texte: impl Into<String>, erreur: bool) {
+    *message = Some(Message {
+        texte: texte.into(),
+        erreur,
+        expiration: Instant::now() + Duration::from_secs(4),
+    });
+}
+
+/// L'application complète.
+pub struct Application {
+    ecran: Ecran,
+    auteur: String,
+    message: Option<Message>,
+}
+
+enum Ecran {
+    /// Choix du projet (écran de départ : un seul type de projet).
+    ChoixProjet,
+    Editeur(Box<Editeur>),
+}
+
+/// Éditeur d'un projet.
+pub struct Editeur {
+    projet: Projet,
+    selection: Option<Ref>,
+    tableau: TableauBlanc,
+    /// Conteneurs dans lesquels on est entré, du parent vers l'enfant.
+    pile: Vec<Ref>,
+    /// Tampon du champ nom de la sélection.
+    tampon_nom: String,
+    /// Tampons des champs de la sélection (base, libres, code).
+    tampons: BTreeMap<String, String>,
+    /// Tampon du nom du prochain paramètre libre.
+    tampon_parametre_nom: String,
+    /// Tampon de la valeur du prochain paramètre libre.
+    tampon_parametre_valeur: String,
+    /// Tampon du titre de la variante affichée.
+    tampon_titre: String,
+    /// Clé de synchronisation du tampon de titre.
+    cle_titre: String,
+    /// Affichage des noms des variables d'exécution.
+    vars_visibles: bool,
+    journal_visible: bool,
+    /// Demande de retour au choix du projet (traitée hors de l'emprunt).
+    demande_retour: bool,
+}
+
+impl Editeur {
+    /// Ouvre l'éditeur sur un projet.
+    pub fn nouveau(projet: Projet) -> Self {
+        Self {
+            projet,
+            selection: None,
+            tableau: TableauBlanc::nouveau(),
+            pile: Vec::new(),
+            tampon_nom: String::new(),
+            tampons: BTreeMap::new(),
+            tampon_parametre_nom: String::new(),
+            tampon_parametre_valeur: String::new(),
+            tampon_titre: String::new(),
+            cle_titre: String::new(),
+            vars_visibles: false,
+            journal_visible: true,
+            demande_retour: false,
+        }
+    }
+
+    /// La sélection courante, le cas échéant.
+    pub fn selection(&self) -> Option<&Ref> {
+        self.selection.as_ref()
+    }
+
+    /// Le projet édité (lecture seule).
+    pub fn projet(&self) -> &Projet {
+        &self.projet
+    }
+
+    /// Enregistre le projet sur disque.
+    pub fn enregistrer(&mut self) -> Result<(), ErreurProjet> {
+        self.projet.enregistrer()
+    }
+
+    /// La valeur d'un champ d'un objet (tests et inspecteur).
+    pub fn champ_de(&self, reference: &Ref, champ: &str) -> String {
+        self.projet
+            .modele
+            .champs
+            .get(reference)
+            .and_then(|champs| champs.get(champ))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Les paramètres libres (nom, valeur) d'une bulle : ses champs non
+    /// réservés et non vides (cdc §4.1).
+    pub fn parametres_libres(&self, reference: &Ref) -> Vec<(String, String)> {
+        self.projet
+            .modele
+            .champs
+            .get(reference)
+            .into_iter()
+            .flat_map(|champs| champs.iter())
+            .filter(|(nom, valeur)| {
+                !CHAMPS_RESERVES.contains(&nom.as_str()) && !valeur.trim().is_empty()
+            })
+            .map(|(nom, valeur)| (nom.clone(), valeur.clone()))
+            .collect()
+    }
+
+    /// Le conteneur visité (bulle dans laquelle on est entré, ou racine).
+    pub fn conteneur_courant(&self) -> Ref {
+        self.pile
+            .last()
+            .cloned()
+            .unwrap_or_else(|| self.projet.racine.clone())
+    }
+
+    /// Le plateau affiché : la variante active du conteneur, ou le
+    /// conteneur lui-même (vue principale).
+    pub fn plateau(&self) -> Ref {
+        match self.variante_active() {
+            Some(variante) => variante,
+            None => self.conteneur_courant(),
+        }
+    }
+
+    /// La variante active du conteneur courant, si elle existe et vit.
+    pub fn variante_active(&self) -> Option<Ref> {
+        let conteneur = self.conteneur_courant();
+        self.projet
+            .modele
+            .variante_active
+            .get(&conteneur)
+            .filter(|variante| self.projet.modele.objet_vivant(variante).is_some())
+            .cloned()
+    }
+
+    /// Les variantes du conteneur courant, dans l'ordre de création.
+    pub fn variantes(&self) -> Vec<Ref> {
+        let conteneur = self.conteneur_courant();
+        self.projet
+            .enfants_vivants(&conteneur)
+            .into_iter()
+            .filter(|reference| {
+                self.projet
+                    .modele
+                    .objet_vivant(reference)
+                    .is_some_and(|objet| objet.type_objet == TypeObjet::Variante)
+            })
+            .collect()
+    }
+
+    /// Les bulles du plateau courant.
+    pub fn elements(&self) -> Vec<ElementAffiche> {
+        let plateau = self.plateau();
+        self.projet
+            .enfants_vivants(&plateau)
+            .into_iter()
+            .filter(|reference| {
+                self.projet
+                    .modele
+                    .objet_vivant(reference)
+                    .is_some_and(|objet| objet.type_objet == TypeObjet::BulleA0)
+            })
+            .map(|reference| {
+                let contraintes = CONTRAINTES_A0
+                    .iter()
+                    .map(|champ| self.champ_de(&reference, champ))
+                    .collect();
+                let code_debut = self.champ_de(&reference, "codeDebut");
+                let code_fin = self.champ_de(&reference, "codeFin");
+                ElementAffiche {
+                    position: self
+                        .projet
+                        .modele
+                        .positions
+                        .get(&reference)
+                        .copied()
+                        .unwrap_or((0.0, 0.0)),
+                    corps: CorpsElement::BulleA0 {
+                        contraintes,
+                        action: self.champ_de(&reference, "action"),
+                        a_code: !code_debut.trim().is_empty() || !code_fin.trim().is_empty(),
+                    },
+                    reference,
+                }
+            })
+            .collect()
+    }
+
+    /// Le fil d'Ariane (racine puis bulles visitées).
+    fn fil_ariane(&self) -> Vec<(Ref, String)> {
+        let mut fil = vec![(self.projet.racine.clone(), self.projet.nom())];
+        for conteneur in &self.pile {
+            let nom = self
+                .projet
+                .modele
+                .objet_vivant(conteneur)
+                .and_then(|objet| objet.nom.clone())
+                .unwrap_or_else(|| "(sans nom)".to_string());
+            fil.push((conteneur.clone(), nom));
+        }
+        fil
+    }
+
+    /// Saisit le tampon d'un champ (tests et inspecteur).
+    pub fn saisir_champ(&mut self, champ: &str, valeur: &str) {
+        self.tampons.insert(champ.to_string(), valeur.to_string());
+    }
+
+    /// Saisit le tampon du champ nom (tests et inspecteur).
+    pub fn saisir_nom(&mut self, nom: &str) {
+        self.tampon_nom = nom.to_string();
+    }
+
+    /// Traduit un événement du tableau en transactions du cœur.
+    pub fn traiter_evenement(
+        &mut self,
+        evenement: EvenementTableau,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        match evenement {
+            EvenementTableau::Selection(reference) => {
+                self.sync_tampons(&reference);
+                self.selection = Some(reference);
+            }
+            EvenementTableau::Deselection => self.selection = None,
+            EvenementTableau::Deplacement {
+                reference,
+                position,
+            } => {
+                let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+                if let Err(erreur) = transaction.deplacer_objet(&reference, position.0, position.1)
+                {
+                    signaler(message, erreur.to_string(), true);
+                    return;
+                }
+                self.appliquer(transaction, message);
+            }
+            EvenementTableau::Creation { position } => {
+                let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+                let Ok(reference) = transaction.creer_objet(&self.plateau(), TypeObjet::BulleA0)
+                else {
+                    signaler(message, "création impossible", true);
+                    return;
+                };
+                let _ = transaction.renommer_objet(&reference, "Nouvelle bulle");
+                let _ = transaction.deplacer_objet(&reference, position.0, position.1);
+                self.appliquer(transaction, message);
+                self.tampon_nom = "Nouvelle bulle".to_string();
+                self.selection = Some(reference);
+            }
+            EvenementTableau::Ouverture(reference) => self.entrer(&reference),
+        }
+    }
+
+    /// Entre dans une bulle (double-clic) : nouveau tableau blanc.
+    fn entrer(&mut self, reference: &Ref) {
+        let entreable = self
+            .projet
+            .modele
+            .objet_vivant(reference)
+            .is_some_and(|objet| objet.type_objet == TypeObjet::BulleA0);
+        if !entreable {
+            return;
+        }
+        // Un double-clic déclenche deux entrées : la seconde est ignorée.
+        if self.pile.last() == Some(reference) {
+            return;
+        }
+        self.pile.push(reference.clone());
+        self.selection = None;
+        self.tableau.recadrer();
+    }
+
+    /// Remonte d'un niveau dans la hiérarchie.
+    pub fn remonter(&mut self) {
+        self.pile.pop();
+        self.selection = None;
+        self.tableau.recadrer();
+    }
+
+    /// Publie le tampon d'un champ de la sélection (base, libre ou
+    /// code). Une valeur vide ne fait rien.
+    pub fn publier_champ(&mut self, champ: &str, auteur: &str, message: &mut Option<Message>) {
+        let Some(reference) = self.selection.clone() else {
+            return;
+        };
+        let Some(valeur) = self.tampons.get(champ) else {
+            return;
+        };
+        let valeur = valeur.to_string();
+        if valeur.trim().is_empty() || valeur == self.champ_de(&reference, champ) {
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_champ(&reference, champ, &valeur) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+    }
+
+    /// Ajoute (ou met à jour) un paramètre libre sur la sélection
+    /// (cdc §4.1). Le nom ne doit pas être réservé.
+    pub fn ajouter_parametre(
+        &mut self,
+        nom: &str,
+        valeur: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let Some(reference) = self.selection.clone() else {
+            return;
+        };
+        let nom = nom.trim().to_string();
+        if nom.is_empty() {
+            signaler(message, "Le nom du paramètre est vide.", true);
+            return;
+        }
+        if CHAMPS_RESERVES.contains(&nom.as_str()) {
+            signaler(message, format!("« {nom} » est un champ réservé."), true);
+            return;
+        }
+        if self.champ_de(&reference, &nom) == valeur {
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_champ(&reference, &nom, valeur) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+        self.tampons.insert(nom, valeur.to_string());
+        self.tampon_parametre_nom.clear();
+        self.tampon_parametre_valeur.clear();
+    }
+
+    /// Retire un paramètre libre : sa valeur est vidée (le paramètre
+    /// disparaît de l'affichage, l'action reste historisée).
+    pub fn supprimer_parametre(&mut self, nom: &str, auteur: &str, message: &mut Option<Message>) {
+        let Some(reference) = self.selection.clone() else {
+            return;
+        };
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_champ(&reference, nom, "") {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+        self.tampons.remove(nom);
+    }
+
+    /// Publie le tampon nom de la sélection.
+    pub fn renommer_selection(&mut self, auteur: &str, message: &mut Option<Message>) {
+        let Some(reference) = self.selection.clone() else {
+            return;
+        };
+        let nom = self.tampon_nom.trim().to_string();
+        if nom.is_empty() {
+            return;
+        }
+        let actuel = self
+            .projet
+            .modele
+            .objet_vivant(&reference)
+            .and_then(|objet| objet.nom.clone());
+        if Some(nom.clone()) == actuel {
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.renommer_objet(&reference, &nom) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+    }
+
+    /// Supprime l'élément sélectionné (la suppression est historisée).
+    pub fn supprimer_selection(&mut self, auteur: &str, message: &mut Option<Message>) {
+        let Some(reference) = self.selection.clone() else {
+            return;
+        };
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.supprimer_objet(&reference) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+        self.selection = None;
+    }
+
+    /// Crée une variante du conteneur courant et l'active.
+    pub fn creer_variante(&mut self, auteur: &str, message: &mut Option<Message>) {
+        let conteneur = self.conteneur_courant();
+        let numero = self.variantes().len() + 1;
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        let Ok(variante) = transaction.creer_variante(&conteneur) else {
+            signaler(message, "création de variante impossible", true);
+            return;
+        };
+        let _ = transaction.renommer_objet(&variante, &format!("Variante {numero}"));
+        let _ = transaction.activer_variante(&conteneur, &variante);
+        self.appliquer(transaction, message);
+        signaler(message, "Variante créée.", false);
+    }
+
+    /// Navigue entre les variantes du conteneur courant (position 0 =
+    /// vue principale).
+    pub fn naviguer_variante(&mut self, en_avant: bool, auteur: &str) {
+        let conteneur = self.conteneur_courant();
+        let variantes = self.variantes();
+        let active = self.variante_active();
+        let position = match &active {
+            Some(variante) => variantes
+                .iter()
+                .position(|v| v == variante)
+                .map(|index| index + 1)
+                .unwrap_or(0),
+            None => 0,
+        };
+        let cible = if en_avant {
+            position + 1
+        } else {
+            position.saturating_sub(1)
+        };
+        if cible > variantes.len() {
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if cible == 0 {
+            let _ = transaction.desactiver_variante(&conteneur);
+        } else {
+            let _ = transaction.activer_variante(&conteneur, &variantes[cible - 1]);
+        }
+        let _ = self.projet.appliquer(transaction);
+        self.tableau.recadrer();
+    }
+
+    /// Synchronise les tampons depuis l'élément sélectionné.
+    fn sync_tampons(&mut self, reference: &Ref) {
+        self.tampon_nom = self
+            .projet
+            .modele
+            .objet_vivant(reference)
+            .and_then(|objet| objet.nom.clone())
+            .unwrap_or_default();
+        self.tampons.clear();
+        for (champ, _) in CHAMPS_A0 {
+            let valeur = self.champ_de(reference, champ);
+            self.tampons.insert(champ.to_string(), valeur);
+        }
+        for champ in ["codeDebut", "codeFin"] {
+            let valeur = self.champ_de(reference, champ);
+            self.tampons.insert(champ.to_string(), valeur);
+        }
+        for (nom, valeur) in self.parametres_libres(reference) {
+            self.tampons.insert(nom, valeur);
+        }
+    }
+
+    fn appliquer(&mut self, transaction: Transaction, message: &mut Option<Message>) {
+        if let Err(erreur) = self.projet.appliquer(transaction) {
+            signaler(message, erreur.to_string(), true);
+        }
+    }
+}
+
+impl eframe::App for Application {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.afficher(ui);
+    }
+}
+
+impl Application {
+    /// Nouvelle application, au choix du projet.
+    pub fn nouveau() -> Self {
+        let auteur = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_else(|_| "utilisateur".to_string());
+        Self {
+            ecran: Ecran::ChoixProjet,
+            auteur,
+            message: None,
+        }
+    }
+
+    /// Trame complète de l'application.
+    pub fn afficher(&mut self, ui: &mut egui::Ui) {
+        let Application {
+            ecran,
+            auteur,
+            message,
+        } = self;
+
+        match ecran {
+            Ecran::ChoixProjet => afficher_choix_projet(ui, ecran, auteur, message),
+            Ecran::Editeur(editeur) => afficher_editeur(ui, editeur, auteur, message),
+        }
+
+        // Retour au choix du projet demandé et projet enregistré.
+        let mut revenir = false;
+        if let Ecran::Editeur(editeur) = &mut self.ecran {
+            if std::mem::take(&mut editeur.demande_retour) && !editeur.projet.modifie {
+                revenir = true;
+            }
+        }
+        if revenir {
+            self.ecran = Ecran::ChoixProjet;
+        }
+
+        // Message éphémère en surimpression.
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|message| message.expiration < Instant::now())
+        {
+            self.message = None;
+        }
+        if let Some(message) = &self.message {
+            let contexte = ui.ctx().clone();
+            egui::Area::new(egui::Id::unique("message"))
+                .anchor(egui::Align2::LEFT_TOP, Vec2::new(12.0, 12.0))
+                .order(egui::Order::Foreground)
+                .show(&contexte, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.set_max_width(560.0);
+                        ui.colored_label(
+                            if message.erreur {
+                                egui::Color32::from_rgb(255, 120, 110)
+                            } else {
+                                egui::Color32::from_rgb(150, 220, 160)
+                            },
+                            &message.texte,
+                        );
+                    });
+                });
+        }
+    }
+}
+
+impl Default for Application {
+    fn default() -> Self {
+        Self::nouveau()
+    }
+}
+
+fn afficher_choix_projet(
+    ui: &mut egui::Ui,
+    ecran: &mut Ecran,
+    auteur: &mut String,
+    message: &mut Option<Message>,
+) {
+    egui::CentralPanel::default().show(ui, |ui| {
+        ui.add_space(28.0);
+        ui.heading("Conception fonctionnelle");
+        ui.label("Un projet, tous les domaines : analyse A0, code, puis le reste.");
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label("Auteur :");
+            ui.text_edit_singleline(auteur);
+        });
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            if ui.button("Nouveau projet…").clicked() {
+                match demander_dossier_nouveau(auteur) {
+                    Ok(Some(projet)) => *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet))),
+                    Ok(None) => {}
+                    Err(erreur) => signaler(message, erreur.to_string(), true),
+                }
+            }
+            if ui.button("Ouvrir un projet…").clicked() {
+                match demander_fichier_ouvert() {
+                    Ok(Some(projet)) => *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet))),
+                    Ok(None) => {}
+                    Err(erreur) => signaler(message, erreur.to_string(), true),
+                }
+            }
+        });
+    });
+}
+
+fn demander_dossier_nouveau(auteur: &str) -> Result<Option<Projet>, ErreurProjet> {
+    let Some(dossier) = rfd::FileDialog::new()
+        .set_title("Nouveau projet — choisir un dossier")
+        .pick_folder()
+    else {
+        return Ok(None);
+    };
+    Projet::nouveau(&dossier, auteur).map(Some)
+}
+
+fn demander_fichier_ouvert() -> Result<Option<Projet>, ErreurProjet> {
+    let Some(chemin) = rfd::FileDialog::new()
+        .set_title("Ouvrir un projet")
+        .add_filter("Journal fmlog", &["fmlog"])
+        .set_file_name(FICHIER_JOURNAL)
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    Projet::ouvrir(&chemin).map(Some)
+}
+
+fn afficher_editeur(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    // Raccourcis clavier globaux de l'éditeur.
+    if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
+        enregistrer(editeur, message);
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Delete)) && editeur.selection.is_some() {
+        editeur.supprimer_selection(auteur, message);
+    }
+
+    egui::Panel::top("barre").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if ui.button("Projets").clicked() {
+                if editeur.projet.modifie {
+                    signaler(
+                        message,
+                        "Modifications non enregistrées : Ctrl+S avant de revenir aux projets.",
+                        true,
+                    );
+                }
+                editeur.demande_retour = true;
+            }
+            ui.separator();
+            ui.strong(format!("Projet — {}", editeur.projet.nom()));
+            if editeur.projet.modifie {
+                ui.colored_label(egui::Color32::from_rgb(255, 200, 90), "modifié");
+            }
+            ui.separator();
+            if ui.button("Enregistrer (Ctrl+S)").clicked() {
+                enregistrer(editeur, message);
+            }
+            if ui.button("Compacter le journal").clicked() {
+                match editeur.projet.compacter(auteur) {
+                    Ok(resultat) => signaler(
+                        message,
+                        format!(
+                            "Journal compacté : {} entrées → {}.",
+                            resultat.entrees_avant, resultat.entrees_apres
+                        ),
+                        false,
+                    ),
+                    Err(erreur) => signaler(message, erreur.to_string(), true),
+                }
+            }
+            ui.separator();
+            ui.label(format!("Auteur : {auteur}"));
+            ui.separator();
+            ui.checkbox(&mut editeur.journal_visible, "Journal");
+        });
+    });
+
+    egui::Panel::right("panneaux")
+        .default_size(340.0)
+        .show(ui, |ui| {
+            afficher_inspecteur(ui, editeur, auteur, message);
+            ui.separator();
+            if editeur.journal_visible {
+                afficher_journal(ui, editeur);
+            }
+        });
+
+    egui::CentralPanel::default().show(ui, |ui| {
+        afficher_barre_niveaux(ui, editeur, auteur, message);
+        afficher_barre_outils(ui, editeur, auteur, message);
+        let elements = editeur.elements();
+        let selection = editeur.selection.clone();
+        let evenements = editeur.tableau.afficher(ui, &elements, selection.as_ref());
+        for evenement in evenements {
+            editeur.traiter_evenement(evenement, auteur, message);
+        }
+    });
+}
+
+fn enregistrer(editeur: &mut Editeur, message: &mut Option<Message>) {
+    match editeur.projet.enregistrer() {
+        Ok(()) => signaler(message, "Projet enregistré.", false),
+        Err(erreur) => signaler(message, erreur.to_string(), true),
+    }
+}
+
+fn afficher_barre_niveaux(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(!editeur.pile.is_empty(), egui::Button::new("← Remonter"))
+            .clicked()
+        {
+            editeur.remonter();
+        }
+        // Fil d'Ariane.
+        let fil = editeur.fil_ariane();
+        ui.label(
+            fil.iter()
+                .map(|(_, nom)| nom.clone())
+                .collect::<Vec<_>>()
+                .join(" / "),
+        );
+
+        ui.separator();
+        // Variantes du conteneur courant (cdc §4.4).
+        let variantes = editeur.variantes();
+        let active = editeur.variante_active();
+        let position = match &active {
+            Some(variante) => variantes
+                .iter()
+                .position(|v| v == variante)
+                .map(|index| index + 1)
+                .unwrap_or(0),
+            None => 0,
+        };
+        if ui
+            .add_enabled(position > 0, egui::Button::new("‹"))
+            .clicked()
+        {
+            editeur.naviguer_variante(false, auteur);
+        }
+        // Titre de la vue courante (+ compteur).
+        let cle = format!("{}|{:?}", editeur.conteneur_courant(), active);
+        if editeur.cle_titre != cle {
+            editeur.cle_titre = cle;
+            editeur.tampon_titre = match &active {
+                Some(variante) => editeur
+                    .projet
+                    .modele
+                    .objet_vivant(variante)
+                    .and_then(|objet| objet.nom.clone())
+                    .unwrap_or_default(),
+                None => "Principal".to_string(),
+            };
+        }
+        let reponse = egui::TextEdit::singleline(&mut editeur.tampon_titre)
+            .desired_width(140.0)
+            .show(ui)
+            .response;
+        if reponse.lost_focus() {
+            if let Some(variante) = active.clone() {
+                let titre = editeur.tampon_titre.trim().to_string();
+                if !titre.is_empty() {
+                    let mut transaction = Transaction::nouvelle(auteur, &editeur.projet.modele);
+                    if transaction.renommer_objet(&variante, &titre).is_ok() {
+                        let _ = editeur.projet.appliquer(transaction);
+                    }
+                }
+            }
+        }
+        ui.label(format!("{}/{}", position + 1, variantes.len() + 1));
+        if ui
+            .add_enabled(position < variantes.len(), egui::Button::new("›"))
+            .clicked()
+        {
+            editeur.naviguer_variante(true, auteur);
+        }
+        if ui.button("+ Variante").clicked() {
+            editeur.creer_variante(auteur, message);
+        }
+    });
+}
+
+fn afficher_barre_outils(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    ui.horizontal(|ui| {
+        if ui.button("+ Ajouter une bulle").clicked() {
+            let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
+            let position = decale_new(index);
+            editeur.traiter_evenement(EvenementTableau::Creation { position }, auteur, message);
+        }
+        ui.separator();
+        ui.label(format!("Zoom : {:.0} %", editeur.tableau.zoom() * 100.0));
+        if ui.button("Recadrer").clicked() {
+            editeur.tableau.recadrer();
+        }
+        ui.separator();
+        ui.small("Clic : sélectionner — double-clic : entrer (fond : créer) — glisser : déplacer");
+    });
+}
+
+fn afficher_inspecteur(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    let Some(reference) = editeur.selection.clone() else {
+        ui.label("Aucun élément sélectionné.");
+        ui.small("Cliquez une bulle du tableau pour l'éditer.");
+        return;
+    };
+    ui.heading("Bulle sélectionnée");
+    ui.monospace(format!("{reference}"));
+
+    // Nom.
+    ui.label("Nom :");
+    let reponse = egui::TextEdit::singleline(&mut editeur.tampon_nom)
+        .hint_text("Nom de la bulle")
+        .show(ui)
+        .response;
+    if reponse.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        editeur.renommer_selection(auteur, message);
+        ui.memory_mut(|memoire| memoire.request_focus(reponse.id));
+    }
+    if let Some(position) = editeur.projet.modele.positions.get(&reference) {
+        ui.label(format!("Position : ({:.1}, {:.1})", position.0, position.1));
+    }
+
+    // Champs A0 de base (cdc §4.1).
+    ui.add_space(8.0);
+    ui.separator();
+    for (champ, libelle) in CHAMPS_A0 {
+        ui.label(libelle);
+        let tampon = editeur.tampons.entry(champ.to_string()).or_default();
+        let reponse = egui::TextEdit::singleline(tampon)
+            .hint_text(libelle)
+            .show(ui)
+            .response;
+        if reponse.lost_focus() {
+            editeur.publier_champ(champ, auteur, message);
+        }
+    }
+
+    // Paramètres libres (cdc §4.1).
+    ui.separator();
+    ui.label("Paramètres :");
+    let parametres = editeur.parametres_libres(&reference);
+    if parametres.is_empty() {
+        ui.small("(aucun paramètre libre)");
+    }
+    for (nom, _) in parametres {
+        ui.horizontal(|ui| {
+            let tampon = editeur.tampons.entry(nom.clone()).or_default();
+            let reponse = egui::TextEdit::singleline(tampon)
+                .desired_width(140.0)
+                .show(ui)
+                .response;
+            if reponse.lost_focus() {
+                editeur.publier_champ(&nom, auteur, message);
+            }
+            if ui.small_button("×").clicked() {
+                editeur.supprimer_parametre(&nom, auteur, message);
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        egui::TextEdit::singleline(&mut editeur.tampon_parametre_nom)
+            .hint_text("nom")
+            .desired_width(90.0)
+            .show(ui);
+        egui::TextEdit::singleline(&mut editeur.tampon_parametre_valeur)
+            .hint_text("valeur")
+            .desired_width(90.0)
+            .show(ui);
+        if ui.small_button("+ paramètre").clicked() {
+            let nom = editeur.tampon_parametre_nom.clone();
+            let valeur = editeur.tampon_parametre_valeur.clone();
+            editeur.ajouter_parametre(&nom, &valeur, auteur, message);
+        }
+    });
+
+    // Code bash début / fin (cdc §4.1, §4.6).
+    ui.separator();
+    ui.label("Code bash début :");
+    let tampon_debut = editeur.tampons.entry("codeDebut".to_string()).or_default();
+    let reponse = egui::TextEdit::multiline(tampon_debut)
+        .desired_rows(4)
+        .desired_width(f32::INFINITY)
+        .font(egui::TextStyle::Monospace)
+        .show(ui)
+        .response;
+    if reponse.lost_focus() {
+        editeur.publier_champ("codeDebut", auteur, message);
+    }
+    ui.label("Code bash fin :");
+    let tampon_fin = editeur.tampons.entry("codeFin".to_string()).or_default();
+    let reponse = egui::TextEdit::multiline(tampon_fin)
+        .desired_rows(4)
+        .desired_width(f32::INFINITY)
+        .font(egui::TextStyle::Monospace)
+        .show(ui)
+        .response;
+    if reponse.lost_focus() {
+        editeur.publier_champ("codeFin", auteur, message);
+    }
+
+    // Variables d'environnement d'exécution (cdc §4.6) : un bouton
+    // affiche leurs noms.
+    if ui.button("Variables d'exécution").clicked() {
+        editeur.vars_visibles = !editeur.vars_visibles;
+    }
+    if editeur.vars_visibles {
+        for variable in VARS_EXECUTION {
+            ui.monospace(variable);
+        }
+        ui.small("Exposées par le Run aux programmes, dans le conteneur.");
+    }
+
+    ui.add_space(8.0);
+    if ui.button("Supprimer la bulle").clicked() {
+        editeur.supprimer_selection(auteur, message);
+    }
+}
+
+fn afficher_journal(ui: &mut egui::Ui, editeur: &Editeur) {
+    ui.heading(format!(
+        "Journal ({})",
+        editeur.projet.journal.entrees.len()
+    ));
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for entree in &editeur.projet.journal.entrees {
+            let transaction = entree
+                .transaction
+                .as_deref()
+                .map(|tx| format!(" [{tx}]"))
+                .unwrap_or_default();
+            ui.small(format!(
+                "{} {}{transaction} : {}",
+                date_courte(&entree.estampille),
+                entree.auteur,
+                entree.action
+            ));
+        }
+    });
+}
+
+fn date_courte(estampille: &str) -> String {
+    // RFC 3339 : garder la date et l'heure à la minute.
+    let Some(separateur) = estampille.find('T') else {
+        return estampille.to_string();
+    };
+    let minutes = &estampille[separateur + 1..];
+    let Some(deuxieme_points) = minutes.find(':') else {
+        return estampille.to_string();
+    };
+    format!(
+        "{} {}:{}",
+        &estampille[..separateur],
+        &minutes[..deuxieme_points],
+        &minutes[deuxieme_points + 1..deuxieme_points + 3]
+    )
+}
+
+fn decale_new(index: usize) -> (f64, f64) {
+    const ESPACEMENT_X: f64 = 300.0;
+    const ESPACEMENT_Y: f64 = 200.0;
+    const PAR_RANGEE: usize = 4;
+    (
+        (index % PAR_RANGEE) as f64 * ESPACEMENT_X - 450.0,
+        (index / PAR_RANGEE) as f64 * ESPACEMENT_Y - 100.0,
+    )
+}

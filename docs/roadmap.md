@@ -15,7 +15,7 @@
 |---|---|---|
 | S0 | Socle : workspace, modèle, format fmlog | **Terminée** |
 | S1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
-| M1 | Application unifiée : un projet, pas de modes ; bulles enrichies (paramètres libres, code bash début/fin) | À venir |
+| M1 | Application unifiée : un projet, pas de modes ; bulles enrichies (paramètres libres, code bash début/fin) | **Terminée** (interface à valider à la main) |
 | M2 | Points de connexion typés (gauche/droite) + héritage dans le tableau enfant | À venir |
 | M3 | Câbles routables : outil de tracé, nœuds, segments droit/courbé (spline tangente) | À venir |
 | M4 | Bibliothèque applicative : volet, fonctions, dépendances | À venir |
@@ -46,13 +46,14 @@
 
 Objectif : l'application reconstruite sans modes ; les bulles portent tout ce qu'il faut pour la suite.
 
-- [ ] Reconstruire l'app egui depuis l'archivé (tableau blanc, pan/zoom, bulles, inspecteur, journal, compaction, variantes) **sans la page des modes** : ouverture directe sur le choix du projet.
-- [ ] Paramètres de base A0 (action, 4 contraintes) — déjà au point dans l'archivé.
-- [ ] **Paramètres libres** : bouton « + paramètre » dans l'inspecteur (nom/valeur), historisés (`definirChamp`).
-- [ ] **Code bash début / code bash fin** : deux éditeurs multilignes dans l'inspecteur, historisés (champs `codeDebut` / `codeFin` — échappement multi-lignes à figer dans la spec).
-- [ ] Bouton affichant les **noms des variables d'environnement** d'exécution (à côté des éditeurs de code).
+- [x] Reconstruire l'app egui depuis l'archivé (tableau blanc, pan/zoom, bulles, inspecteur, journal, compaction, variantes) **sans la page des modes** : ouverture directe sur le choix du projet.
+- [x] Paramètres de base A0 (action, 4 contraintes) — déjà au point dans l'archivé.
+- [x] **Paramètres libres** : bouton « + paramètre » dans l'inspecteur (nom/valeur), historisés (`definirChamp`).
+- [x] **Code bash début / code bash fin** : deux éditeurs multilignes dans l'inspecteur, historisés (champs `codeDebut` / `codeFin`) ; échappement multi-lignes figé dans la spec (§7.3).
+- [x] Bouton affichant les **noms des variables d'environnement** d'exécution (à côté des éditeurs de code).
+- [x] Tests `app/cao-desktop/tests/editeur.rs` : décomposition 3 niveaux, paramètres libres (noms réservés refusés, suppression), code bash multi-lignes (échappement `\n` dans le journal), fermer/rouvrir, variantes.
 
-**Critères d'acceptation** : créer un projet, bâtir une décomposition A0 sur 3 niveaux avec paramètres libres et codes bash, quitter, rouvrir : tout est restitué par rejeu.
+**Critères d'acceptation** : créer un projet, bâtir une décomposition A0 sur 3 niveaux avec paramètres libres et codes bash, quitter, rouvrir : tout est restitué par rejeu. — **Terminée (interface à valider à la main : `cargo run -p cao-desktop`)**.
 
 ## Phase M2 — Points de connexion
 
