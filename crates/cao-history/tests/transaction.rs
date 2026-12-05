@@ -96,6 +96,32 @@ fn une_transaction_construit_un_etat_complet() {
     transaction
         .creer_objet(&Ref::racine(), TypeObjet::Environnement)
         .expect_err("un seul environnement");
+    // Câble : sortie → entrée de même type, avec nœuds et segments.
+    let sortie_env = transaction
+        .creer_point_connexion(&environnement, "sortie", "chaleur")
+        .expect("sortie de l'environnement");
+    let entree_env = transaction
+        .creer_point_connexion(&environnement, "entree", "chaleur")
+        .expect("entrée de l'environnement");
+    let cable = transaction
+        .creer_cable(&environnement, &sortie_env, &entree_env)
+        .expect("câble");
+    let noeud = transaction
+        .ajouter_noeud(&cable, -150.0, 30.0)
+        .expect("nœud");
+    transaction
+        .deplacer_noeud(&noeud, -140.0, 25.0)
+        .expect("déplacement du nœud");
+    transaction
+        .definir_type_segment(&cable, 1, "courbe")
+        .expect("segment courbé");
+    // Refus : types différents, et paire déjà reliée.
+    transaction
+        .creer_cable(&environnement, &sortie_env, &entree)
+        .expect_err("types différents refusés");
+    transaction
+        .creer_cable(&environnement, &sortie_env, &entree_env)
+        .expect_err("paire déjà reliée refusée");
 
     assert!(!transaction.est_vide());
     let entrees = transaction.entrees();
@@ -111,7 +137,21 @@ fn une_transaction_construit_un_etat_complet() {
     assert_eq!(modele.fleches.len(), 1);
     assert_eq!(modele.liaisons_joints.len(), 1);
     assert_eq!(modele.points.len(), 1);
-    assert_eq!(modele.points_connexion.len(), 3);
+    assert_eq!(modele.points_connexion.len(), 5);
+    assert_eq!(modele.cables.len(), 1);
+    let cable_rejoue = modele.cables.get(&cable).expect("câble rejoué");
+    assert_eq!(cable_rejoue.sortie, sortie_env);
+    assert_eq!(cable_rejoue.entree, entree_env);
+    assert_eq!(cable_rejoue.noeuds, vec![noeud.clone()]);
+    assert_eq!(
+        modele.positions.get(&noeud),
+        Some(&(-140.0, 25.0)),
+        "le déplacement du nœud est rejoué"
+    );
+    assert_eq!(
+        cable_rejoue.types_segments.get(&1).map(String::as_str),
+        Some("courbe")
+    );
     assert_eq!(
         modele
             .points_connexion

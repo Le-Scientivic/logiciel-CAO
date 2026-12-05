@@ -59,6 +59,7 @@ pub fn compacter(
     let mut vus_position: HashSet<Ref> = HashSet::new();
     let mut vus_distance: HashSet<(Ref, Ref)> = HashSet::new();
     let mut vus_activation: HashSet<Ref> = HashSet::new();
+    let mut vus_segment: HashSet<(Ref, usize)> = HashSet::new();
 
     for index in (0..nombre).rev() {
         let action = &journal.entrees[index].action;
@@ -99,12 +100,21 @@ pub fn compacter(
                 );
                 vus_champ.insert(cle)
             }
-            "deplacerObjet" => vus_position.insert(
+            "deplacerObjet" | "deplacerNoeud" => vus_position.insert(
                 action.arguments[0]
                     .comme_ref()
                     .expect("arité vérifiée au rejeu")
                     .clone(),
             ),
+            "definirTypeSegment" => {
+                let cable = action.arguments[0]
+                    .comme_ref()
+                    .expect("arité vérifiée au rejeu");
+                let index = action.arguments[1]
+                    .comme_nombre()
+                    .expect("arité vérifiée au rejeu") as usize;
+                vus_segment.insert((cable.clone(), index))
+            }
             "fixerDistance" => {
                 let a = action.arguments[0]
                     .comme_ref()

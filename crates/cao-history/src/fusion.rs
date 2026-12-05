@@ -318,7 +318,9 @@ fn touches(action: &Action) -> Vec<Categorie> {
         | "creerTrait"
         | "creerPoint"
         | "creerFleche"
-        | "creerPointConnexion" => creation().into_iter().collect(),
+        | "creerPointConnexion"
+        | "creerCable"
+        | "ajouterNoeud" => creation().into_iter().collect(),
         "creerVariante" => creation().into_iter().collect(),
         "definirRealisation" => {
             // La réalisation écrit le champ interne du joint et crée
@@ -339,10 +341,21 @@ fn touches(action: &Action) -> Vec<Categorie> {
                 .into_iter()
                 .collect()
         }
-        "deplacerObjet" => ref_argument(0)
+        "deplacerObjet" | "deplacerNoeud" => ref_argument(0)
             .map(Categorie::Position)
             .into_iter()
             .collect(),
+        "definirTypeSegment" => {
+            let index = action
+                .arguments
+                .get(1)
+                .and_then(Valeur::comme_nombre)
+                .unwrap_or_default();
+            ref_argument(0)
+                .map(|reference| Categorie::Champ(reference, format!("segment {index}")))
+                .into_iter()
+                .collect()
+        }
         "supprimerObjet" => ref_argument(0)
             .map(Categorie::Suppression)
             .into_iter()

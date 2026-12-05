@@ -201,6 +201,74 @@ impl Transaction {
         Ok(reference)
     }
 
+    /// Crée un câble d'un point de sortie vers un point d'entrée de
+    /// même type (spec-journal §7.2). `proprietaire` : la bulle
+    /// regardée ou l'environnement.
+    pub fn creer_cable(
+        &mut self,
+        proprietaire: &Ref,
+        sortie: &Ref,
+        entree: &Ref,
+    ) -> Result<Ref, ErreurTransaction> {
+        let reference = Ref::nouvelle();
+        self.emettre(Action {
+            nom: "creerCable".into(),
+            arguments: vec![
+                Valeur::Ref(proprietaire.clone()),
+                Valeur::Ref(sortie.clone()),
+                Valeur::Ref(entree.clone()),
+            ],
+            sorties: vec![Valeur::Ref(reference.clone())],
+        })?;
+        Ok(reference)
+    }
+
+    /// Ajoute un nœud intermédiaire au câble, dans l'ordre du tracé.
+    pub fn ajouter_noeud(&mut self, cable: &Ref, x: f64, y: f64) -> Result<Ref, ErreurTransaction> {
+        let reference = Ref::nouvelle();
+        self.emettre(Action {
+            nom: "ajouterNoeud".into(),
+            arguments: vec![
+                Valeur::Ref(cable.clone()),
+                Valeur::Nombre(formater_nombre(x)),
+                Valeur::Nombre(formater_nombre(y)),
+            ],
+            sorties: vec![Valeur::Ref(reference.clone())],
+        })?;
+        Ok(reference)
+    }
+
+    /// Déplace un nœud intermédiaire.
+    pub fn deplacer_noeud(&mut self, noeud: &Ref, x: f64, y: f64) -> Result<(), ErreurTransaction> {
+        self.emettre(Action {
+            nom: "deplacerNoeud".into(),
+            arguments: vec![
+                Valeur::Ref(noeud.clone()),
+                Valeur::Nombre(formater_nombre(x)),
+                Valeur::Nombre(formater_nombre(y)),
+            ],
+            sorties: Vec::new(),
+        })
+    }
+
+    /// Définit le type d'un segment du câble (`"droit"` ou `"courbe"`).
+    pub fn definir_type_segment(
+        &mut self,
+        cable: &Ref,
+        index: usize,
+        type_segment: &str,
+    ) -> Result<(), ErreurTransaction> {
+        self.emettre(Action {
+            nom: "definirTypeSegment".into(),
+            arguments: vec![
+                Valeur::Ref(cable.clone()),
+                Valeur::Nombre(formater_nombre(index as f64)),
+                Valeur::Texte(type_segment.into()),
+            ],
+            sorties: Vec::new(),
+        })
+    }
+
     /// Ajoute une variante à un élément.
     pub fn creer_variante(&mut self, cible: &Ref) -> Result<Ref, ErreurTransaction> {
         let reference = Ref::nouvelle();

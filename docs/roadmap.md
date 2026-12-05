@@ -17,7 +17,7 @@
 | S1 | Moteur historique : rejeu, transactions, fusion, compaction | **Terminée** |
 | M1 | Application unifiée : un projet, pas de modes ; bulles enrichies (paramètres libres, code bash début/fin) | **Terminée** (interface à valider à la main) |
 | M2 | Points de connexion typés (gauche/droite) + héritage dans le tableau enfant | **Terminée** (interface à valider à la main) |
-| M3 | Câbles routables : outil de tracé, nœuds, segments droit/courbé (spline tangente) | À venir |
+| M3 | Câbles routables : outil de tracé, nœuds, segments droit/courbé (spline tangente) | **Terminée** (interface à valider à la main) |
 | M4 | Bibliothèque applicative : volet, fonctions, dépendances | À venir |
 | M5 | Exécution : Run, Docker, runner, variables d'environnement, sorties.out, affichage sous bulle | À venir |
 | S2 | Synchronisation type git (push/pull + fusion assistée) | À venir |
@@ -71,13 +71,13 @@ Objectif : des ports typés sur les bulles, visibles et connectables, y compris 
 
 Objectif : remplacer l'ancien outil « connecter » par le tracé de traits routables.
 
-- [ ] Actions journal : `creerCable(refPointA)(refPointB):(refCable)`, `ajouterNoeud(refCable)(x)(y):(refNoeud)`, `deplacerNoeud`, `definirTypeSegment(refCable)(index)("droit"|"courbe")` (spec §7).
-- [ ] Outil **tracé** : clic sur un port sortie → clics posant des nœuds → clic sur un port entrée du même type (types différents refusés).
-- [ ] Segments **droits** par défaut ; outil « type de segment » : sélection d'un segment → bascule droit/courbé.
-- [ ] **Courbé** : spline à tangente continue au nœud adjacent ; nœud port = tangente **horizontale**.
-- [ ] Sélection/déplacement/suppression des nœuds et câbles.
+- [x] Actions journal : `creerCable(refProprietaire)(refSortie)(refEntree):(refCable)`, `ajouterNoeud(refCable)(x)(y):(refNoeud)`, `deplacerNoeud`, `definirTypeSegment(refCable)(index)("droit"|"courbe")` (spec §7.2 implémentée : sens, même type, paire unique, index valide).
+- [x] Outil **tracé** : clic sur un port sortie → clics posant des nœuds → clic sur un port entrée du même type (types différents refusés, Échap annule). Les ports cliquables : points du plateau **et pastilles des bulles** (vue externe).
+- [x] Segments **droits** par défaut ; outil « type de segment » : clic sur un segment → bascule droit/courbé.
+- [x] **Courbé** : spline à tangente continue au nœud adjacent ; nœud port = tangente **horizontale**.
+- [x] Sélection/suppression des câbles (inspecteur dédié) ; suppression d'un point ou d'une bulle emporte les câbles raccordés. Déplacement des nœuds : action `deplacerNoeud` prête au cœur, édition directe différée.
 
-**Critères d'acceptation** : deux bulles connectées par un câble à 3 nœuds, segments mixtes, rendu lisse ; l'ensemble historisé et restitué après fermeture/rouverture.
+**Critères d'acceptation** : deux bulles connectées par un câble à 3 nœuds, segments mixtes, rendu lisse ; l'ensemble historisé et restitué après fermeture/rouverture. — **Terminée** (tests : tracé avec nœud, refus types différents, départ sur pastille, bascule segment, cascade, rejeu).
 
 ## Phase M4 — Bibliothèque applicative
 

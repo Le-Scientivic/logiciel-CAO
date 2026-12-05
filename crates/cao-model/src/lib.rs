@@ -123,6 +123,11 @@ pub enum TypeObjet {
     /// connexion de l'environnement du projet (spec-journal §7.1) :
     /// les interactions du système avec le monde extérieur.
     Environnement,
+    /// Nœud intermédiaire d'un câble (spec-journal §7.2).
+    NoeudCable,
+    /// Câble routable entre deux points de connexion de même type
+    /// (spec-journal §7.2).
+    Cable,
 }
 
 impl TypeObjet {
@@ -139,6 +144,8 @@ impl TypeObjet {
             Self::Representation3D => "representation3d",
             Self::PointConnexion => "pointConnexion",
             Self::Environnement => "environnement",
+            Self::NoeudCable => "noeudCable",
+            Self::Cable => "cable",
         }
     }
 
@@ -155,6 +162,8 @@ impl TypeObjet {
             "representation3d" => Self::Representation3D,
             "pointConnexion" => Self::PointConnexion,
             "environnement" => Self::Environnement,
+            "noeudCable" => Self::NoeudCable,
+            "cable" => Self::Cable,
             _ => return None,
         })
     }
@@ -212,6 +221,8 @@ mod tests {
             TypeObjet::Representation3D,
             TypeObjet::PointConnexion,
             TypeObjet::Environnement,
+            TypeObjet::NoeudCable,
+            TypeObjet::Cable,
         ] {
             let retour =
                 TypeObjet::depuis_identifiant(type_objet.identifiant()).expect("identifiant connu");

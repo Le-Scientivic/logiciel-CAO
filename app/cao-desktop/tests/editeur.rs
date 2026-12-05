@@ -4,7 +4,7 @@
 
 use cao_desktop::application::{Editeur, VARS_EXECUTION};
 use cao_desktop::projet::{Projet, FICHIER_JOURNAL};
-use cao_desktop::tableau_blanc::{CorpsElement, EvenementTableau, SensPoint};
+use cao_desktop::tableau_blanc::{CorpsElement, EvenementTableau, Outil, SensPoint};
 
 /// Un dossier de test jetable.
 fn dossier_test(nom: &str) -> std::path::PathBuf {
@@ -236,7 +236,7 @@ fn points_de_connexion_plateau_environment_et_bornage() {
 
     // Vue initiale : les points placés appartiennent à l'environnement
     // (invisible), pas à la racine (cdc §4.2).
-    editeur.choisir_outil_point(Some(SensPoint::Entree));
+    editeur.choisir_outil(Outil::Point(SensPoint::Entree));
     editeur.saisir_type_point("lumiere");
     let mut message = None;
     editeur.traiter_evenement(
@@ -277,7 +277,7 @@ fn points_de_connexion_plateau_environment_et_bornage() {
     );
 
     // Une sortie placée à gauche d'une entrée est bornée à droite.
-    editeur.choisir_outil_point(Some(SensPoint::Sortie));
+    editeur.choisir_outil(Outil::Point(SensPoint::Sortie));
     editeur.saisir_type_point("chaleur");
     editeur.traiter_evenement(
         EvenementTableau::CreationPoint {
@@ -321,7 +321,7 @@ fn points_de_connexion_plateau_environment_et_bornage() {
 
     // Dans une bulle : les points placés appartiennent à la bulle.
     entrer(&mut editeur, &systeme);
-    editeur.choisir_outil_point(Some(SensPoint::Sortie));
+    editeur.choisir_outil(Outil::Point(SensPoint::Sortie));
     editeur.saisir_type_point("fluide");
     editeur.traiter_evenement(
         EvenementTableau::CreationPoint {
@@ -334,7 +334,7 @@ fn points_de_connexion_plateau_environment_et_bornage() {
     assert_eq!(editeur.points_de(&systeme).len(), 1);
 
     // Déplacer une entrée à droite d'une sortie : bornée à gauche.
-    editeur.choisir_outil_point(Some(SensPoint::Entree));
+    editeur.choisir_outil(Outil::Point(SensPoint::Entree));
     editeur.saisir_type_point("tension");
     editeur.traiter_evenement(
         EvenementTableau::CreationPoint {
@@ -404,6 +404,189 @@ fn points_de_connexion_plateau_environment_et_bornage() {
     assert_eq!(
         editeur_2.projet().modele.positions.get(&entree_bulle),
         Some(&(190.0, 80.0))
+    );
+}
+
+#[test]
+fn cables_traces_noeuds_segments_et_cascade() {
+    let dossier = dossier_test("cables");
+    let projet = Projet::nouveau(&dossier, "alice").expect("projet");
+    let mut editeur = Editeur::nouveau(projet);
+    let mut message = None;
+
+    // Quatre points sur la vue initiale (environnement) : les
+    // entrées à gauche, la sortie à droite (cdc §4.2).
+    editeur.choisir_outil(Outil::Point(SensPoint::Sortie));
+    editeur.saisir_type_point("tension");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (200.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    editeur.choisir_outil(Outil::Point(SensPoint::Entree));
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-200.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    editeur.saisir_type_point("courant");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-200.0, 120.0),
+        },
+        "alice",
+        &mut message,
+    );
+    editeur.saisir_type_point("tension");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-200.0, -120.0),
+        },
+        "alice",
+        &mut message,
+    );
+    let points = editeur.points_du_plateau();
+    let sortie = points[0].0.clone();
+    let entree_1 = points[1].0.clone();
+    let entree_courant = points[2].0.clone();
+    let entree_2 = points[3].0.clone();
+
+    // Outil câble : le tracé part d'une sortie, pas d'une entrée.
+    editeur.choisir_outil(Outil::Cable);
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(entree_1.clone()),
+        "alice",
+        &mut message,
+    );
+    assert!(
+        editeur.cables_du_plateau().is_empty(),
+        "pas de départ sur une entrée"
+    );
+
+    // Tracé : sortie → nœud → arrivée.
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(sortie.clone()),
+        "alice",
+        &mut message,
+    );
+    editeur.traiter_evenement(
+        EvenementTableau::ClicFond {
+            position: (-50.0, 30.0),
+        },
+        "alice",
+        &mut message,
+    );
+    // Arrivée d'un type différent : refusée, le tracé continue.
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(entree_courant.clone()),
+        "alice",
+        &mut message,
+    );
+    assert!(
+        editeur.cables_du_plateau().is_empty(),
+        "types différents refusés"
+    );
+    // Arrivée de même type : le câble est créé, avec son nœud.
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(entree_1.clone()),
+        "alice",
+        &mut message,
+    );
+    let cables = editeur.cables_du_plateau();
+    assert_eq!(cables.len(), 1, "câble créé");
+    let cable_1 = cables[0].reference.clone();
+    assert_eq!(
+        cables[0].chemin,
+        vec![(200.0, 0.0), (-50.0, 30.0), (-200.0, 0.0)],
+        "chemin : sortie, nœud, entrée"
+    );
+    assert_eq!(
+        cables[0].courbes,
+        vec![false, false],
+        "segments droits par défaut"
+    );
+
+    // Un câble peut partir d'une pastille de bulle (vue externe) :
+    // sa position de départ est celle de la pastille sur le bord.
+    let bulle = creer_bulle(&mut editeur, "Module");
+    editeur.creer_point_pour(&bulle, "sortie", "tension", "alice", &mut message);
+    // Position de la bulle (60, 40) : première pastille de sortie à
+    // (60 + 120, 40 - 75 + 75) = (180, 40).
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(editeur.points_de(&bulle)[0].0.clone()),
+        "alice",
+        &mut message,
+    );
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(entree_2.clone()),
+        "alice",
+        &mut message,
+    );
+    let cables = editeur.cables_du_plateau();
+    assert_eq!(cables.len(), 2, "câble depuis la pastille");
+    assert_eq!(cables[1].chemin[0], (180.0, 40.0), "départ sur la pastille");
+
+    // Bascule du type d'un segment : droit ↔ courbé.
+    editeur.traiter_evenement(
+        EvenementTableau::ClicSegment {
+            cable: cable_1.clone(),
+            index: 0,
+        },
+        "alice",
+        &mut message,
+    );
+    assert_eq!(
+        editeur
+            .projet()
+            .modele
+            .cables
+            .get(&cable_1)
+            .and_then(|cable| cable.types_segments.get(&0)),
+        Some(&"courbe".to_string()),
+        "segment 0 courbé"
+    );
+    editeur.traiter_evenement(
+        EvenementTableau::ClicSegment {
+            cable: cable_1.clone(),
+            index: 0,
+        },
+        "alice",
+        &mut message,
+    );
+    assert!(
+        editeur
+            .projet()
+            .modele
+            .cables
+            .get(&cable_1)
+            .is_none_or(|cable| {
+                cable.types_segments.get(&0).map(String::as_str) != Some("courbe")
+            }),
+        "segment 0 redevenu droit"
+    );
+
+    // Supprimer un point supprime les câbles qui s'y raccordent.
+    editeur.supprimer_point(&entree_1, "alice", &mut message);
+    assert_eq!(
+        editeur.cables_du_plateau().len(),
+        1,
+        "le câble raccordé à l'entrée supprimée disparaît"
+    );
+
+    // Fermer / rouvrir : le câble restant est restitué par rejeu.
+    editeur.enregistrer().expect("enregistrement");
+    let rouvert = Projet::ouvrir(&dossier.join(FICHIER_JOURNAL)).expect("réouverture");
+    let editeur_2 = Editeur::nouveau(rouvert);
+    let cables = editeur_2.cables_du_plateau();
+    assert_eq!(cables.len(), 1);
+    assert_eq!(
+        cables[0].chemin,
+        vec![(180.0, 40.0), (-200.0, -120.0)],
+        "chemin restitué"
     );
 }
 

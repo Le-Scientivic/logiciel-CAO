@@ -17,8 +17,8 @@ fn journal(texte: &str) -> Journal {
 #[test]
 fn exemple_complet_se_rejoue() {
     let modele = rejouer(&journal(EXEMPLE)).expect("le journal d'exemple doit se rejouer");
-    assert_eq!(modele.objets.len(), 16);
-    assert_eq!(modele.vue_vivante().objets.len(), 16);
+    assert_eq!(modele.objets.len(), 19);
+    assert_eq!(modele.vue_vivante().objets.len(), 19);
 
     // Bulle A0 : nom, champ, position, variante.
     let bulle = modele
@@ -97,7 +97,7 @@ fn exemple_complet_se_rejoue() {
     assert_eq!(point.coordonnees, (50.0, 25.0, 0.0));
 
     // Points de connexion typés (spec-journal §7.1).
-    assert_eq!(modele.points_connexion.len(), 3);
+    assert_eq!(modele.points_connexion.len(), 4);
     let connexion_1 = modele
         .points_connexion
         .get(&reference("connexion-1"))
@@ -158,6 +158,35 @@ fn exemple_complet_se_rejoue() {
         Some(&(-200.0, 0.0)),
         "un point de connexion est positionné sur son plateau"
     );
+
+    // Câbles routables (spec-journal §7.2).
+    assert_eq!(modele.cables.len(), 1);
+    let cable = modele.cables.get(&reference("cable-1")).expect("cable-1");
+    assert_eq!(cable.sortie, reference("connexion-4"));
+    assert_eq!(cable.entree, reference("connexion-3"));
+    assert_eq!(
+        cable.noeuds,
+        vec![reference("noeud-1")],
+        "le nœud est dans l'ordre du tracé"
+    );
+    assert_eq!(
+        modele.positions.get(&reference("noeud-1")),
+        Some(&(-140.0, 25.0)),
+        "le déplacement du nœud est rejoué"
+    );
+    assert_eq!(
+        cable.types_segments.get(&1).map(String::as_str),
+        Some("courbe"),
+        "le segment 1 (nœud → entrée) est courbé"
+    );
+    assert_eq!(
+        modele
+            .objet_vivant(&reference("cable-1"))
+            .expect("vivant")
+            .parent,
+        Some(reference("environnement-1")),
+        "le câble vit dans le propriétaire du plateau"
+    );
 }
 
 #[test]
@@ -185,6 +214,18 @@ fn suppression_en_cascade() {
     assert!(modele.objet_vivant(&reference("v")).is_none());
     assert_eq!(modele.vue_vivante().objets.len(), 0);
 }
+
+/// Journal de base pour les cas de câbles : environnement, points,
+/// un câble.
+const BASE_CABLES: &str = concat!(
+    "fmlog v1\n",
+    "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"environnement\"):(e);\n",
+    "alice@2025-01-01T00:00:01Z creerPointConnexion(e)(\"sortie\")(\"tension\"):(s);\n",
+    "alice@2025-01-01T00:00:02Z creerPointConnexion(e)(\"entree\")(\"tension\"):(i);\n",
+    "alice@2025-01-01T00:00:03Z creerPointConnexion(e)(\"entree\")(\"courant\"):(i2);\n",
+    "alice@2025-01-01T00:00:04Z creerCable(e)(s)(i):(c);\n",
+    "alice@2025-01-01T00:00:05Z ajouterNoeud(c)(10)(10):(n);\n",
+);
 
 #[test]
 fn entrees_invalides_rejetees_avec_index() {
@@ -277,6 +318,34 @@ fn entrees_invalides_rejetees_avec_index() {
             ),
             "type de point vide",
         ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z creerCable(e)(s)(i):(c2);\n"),
+            "points déjà reliés",
+        ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z creerCable(e)(s)(i2):(c2);\n"),
+            "types différents",
+        ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z creerCable(e)(i)(s):(c2);\n"),
+            "le départ d'un câble est une sortie",
+        ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z creerCable(e)(s)(s):(c2);\n"),
+            "l'arrivée d'un câble est une entrée",
+        ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z definirTypeSegment(c)(2)(\"droit\"):();\n"),
+            "index de segment hors câble",
+        ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z definirTypeSegment(c)(0)(\"zigzag\"):();\n"),
+            "type de segment inconnu",
+        ),
+        (
+            &format!("{BASE_CABLES}alice@2025-01-01T00:00:06Z deplacerNoeud(s)(1)(2):();\n"),
+            "nœud introuvable",
+        ),
     ];
     for (texte, cas) in cas {
         let erreur: ErreurRejeu = rejouer(&journal(texte))
@@ -290,7 +359,11 @@ fn entrees_invalides_rejetees_avec_index() {
                 || erreur.message.contains("dédiée")
                 || erreur.message.contains("vit sur")
                 || erreur.message.contains("vide")
-                || erreur.message.contains("un seul"),
+                || erreur.message.contains("un seul")
+                || erreur.message.contains("différents")
+                || erreur.message.contains("départ")
+                || erreur.message.contains("arrivée")
+                || erreur.message.contains("hors câble"),
             "cas {cas} : message inattendu : {erreur}"
         );
     }

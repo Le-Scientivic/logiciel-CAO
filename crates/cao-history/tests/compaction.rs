@@ -15,9 +15,9 @@ fn journal(texte: &str) -> Journal {
 fn exemple_compacte_sans_perte_visible() {
     let original = journal(EXEMPLE);
     let resultat = compacter(&original, "alice", "2025-07-01T18:00:00Z").expect("compaction");
-    assert_eq!(resultat.entrees_avant, 25);
+    assert_eq!(resultat.entrees_avant, 30);
     // Rien à compacter : aucune suppression, aucune écriture écrasée.
-    assert_eq!(resultat.entrees_apres, 25);
+    assert_eq!(resultat.entrees_apres, 30);
 
     let avant = rejouer(&original).expect("rejeu original");
     let apres = rejouer(&resultat.journal).expect("rejeu compacté");

@@ -1,11 +1,12 @@
 //! Rejeu du journal : reconstruction déterministe du modèle (NF-6).
 
 use crate::modele::{
-    Fleche, Modele, PointConnexion, PointLiaison, Realisation, CATALOGUE_JOINTS,
+    Cable, Fleche, Modele, PointConnexion, PointLiaison, Realisation, CATALOGUE_JOINTS,
     CATALOGUE_TYPES_REALISATION,
 };
 use cao_journal::{Action, Journal};
 use cao_model::{Objet, Ref, TypeObjet, Valeur, REF_RACINE};
+use std::collections::BTreeMap;
 
 /// Erreur de rejeu : l'entrée du journal ne peut pas être appliquée.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -242,6 +243,133 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
                 .entry(reference.clone())
                 .or_default()
                 .insert("typePoint".to_string(), type_point.to_string());
+            Ok(())
+        }
+        "creerCable" => {
+            verifier_arite(action, 3, 1)?;
+            let proprietaire = ref_argument(action, 0)?;
+            let sortie = ref_argument(action, 1)?;
+            let entree = ref_argument(action, 2)?;
+            let reference = ref_sortie(action, 0)?;
+            verifier_reference_nouvelle(modele, reference)?;
+            let porte = modele
+                .objet_vivant(proprietaire)
+                .ok_or_else(|| format!("conteneur introuvable ou supprimé : {proprietaire}"))?;
+            if !matches!(
+                porte.type_objet,
+                TypeObjet::BulleA0 | TypeObjet::Environnement
+            ) {
+                return Err(format!(
+                    "un câble vit sur une bulle A0 ou l'environnement, pas sur : {proprietaire}"
+                ));
+            }
+            let point_sortie = point_connexion_vivant(modele, sortie)?;
+            let point_entree = point_connexion_vivant(modele, entree)?;
+            if point_sortie.sens != "sortie" {
+                return Err(format!(
+                    "le départ d'un câble est une sortie, pas : {sortie}"
+                ));
+            }
+            if point_entree.sens != "entree" {
+                return Err(format!(
+                    "l'arrivée d'un câble est une entrée, pas : {entree}"
+                ));
+            }
+            let type_sortie = type_point_de(modele, sortie);
+            let type_entree = type_point_de(modele, entree);
+            if type_sortie != type_entree {
+                return Err(format!(
+                    "types différents (\"{type_sortie}\" et \"{type_entree}\")"
+                ));
+            }
+            if modele
+                .cables
+                .iter()
+                .any(|(_, cable)| cable.sortie == *sortie && cable.entree == *entree)
+            {
+                return Err(format!("points déjà reliés : {sortie} et {entree}"));
+            }
+            modele.creer(Objet {
+                id: reference.clone(),
+                type_objet: TypeObjet::Cable,
+                parent: Some(proprietaire.clone()),
+                nom: None,
+                supprime: false,
+            });
+            modele.cables.insert(
+                reference.clone(),
+                Cable {
+                    sortie: sortie.clone(),
+                    entree: entree.clone(),
+                    noeuds: Vec::new(),
+                    types_segments: BTreeMap::new(),
+                },
+            );
+            Ok(())
+        }
+        "ajouterNoeud" => {
+            verifier_arite(action, 3, 1)?;
+            let cable = ref_argument(action, 0)?;
+            let x = nombre_argument(action, 1)?;
+            let y = nombre_argument(action, 2)?;
+            let reference = ref_sortie(action, 0)?;
+            verifier_reference_nouvelle(modele, reference)?;
+            cable_vivant(modele, cable)?;
+            modele.creer(Objet {
+                id: reference.clone(),
+                type_objet: TypeObjet::NoeudCable,
+                parent: Some(cable.clone()),
+                nom: None,
+                supprime: false,
+            });
+            modele.positions.insert(reference.clone(), (x, y));
+            modele
+                .cables
+                .get_mut(cable)
+                .expect("le câble vient d'être vérifié")
+                .noeuds
+                .push(reference.clone());
+            Ok(())
+        }
+        "deplacerNoeud" => {
+            verifier_arite(action, 3, 0)?;
+            let reference = ref_argument(action, 0)?;
+            let x = nombre_argument(action, 1)?;
+            let y = nombre_argument(action, 2)?;
+            modele
+                .objet_vivant(reference)
+                .filter(|objet| objet.type_objet == TypeObjet::NoeudCable)
+                .ok_or_else(|| format!("nœud introuvable ou supprimé : {reference}"))?;
+            modele.positions.insert(reference.clone(), (x, y));
+            Ok(())
+        }
+        "definirTypeSegment" => {
+            verifier_arite(action, 3, 0)?;
+            let cable = ref_argument(action, 0)?;
+            let index = nombre_argument(action, 1)?;
+            let type_segment = texte_argument(action, 2)?;
+            if type_segment != "droit" && type_segment != "courbe" {
+                return Err(format!(
+                    "type de segment inconnu : \"{type_segment}\" (attendu : droit ou courbe)"
+                ));
+            }
+            let cable_v = cable_vivant(modele, cable)?;
+            if index.fract() != 0.0 || index < 0.0 {
+                return Err(format!("index de segment invalide : {index}"));
+            }
+            let index = index as usize;
+            if index > cable_v.noeuds.len() {
+                return Err(format!(
+                    "index de segment {index} hors câble (0..={})",
+                    cable_v.noeuds.len()
+                ));
+            }
+            modele
+                .cables
+                .get_mut(cable)
+                .expect("le câble vient d'être vérifié")
+                .types_segments
+                .insert(index, type_segment.to_string());
             Ok(())
         }
         "creerVariante" => {
@@ -522,6 +650,37 @@ fn fleche_vivante<'a>(modele: &'a Modele, reference: &Ref) -> Result<&'a Fleche,
         .get(reference)
         .filter(|_| modele.objet_vivant(reference).is_some())
         .ok_or_else(|| format!("flèche introuvable ou supprimée : {reference}"))
+}
+
+/// Le point de connexion vivant correspondant à la référence.
+fn point_connexion_vivant<'a>(
+    modele: &'a Modele,
+    reference: &Ref,
+) -> Result<&'a PointConnexion, String> {
+    modele
+        .points_connexion
+        .get(reference)
+        .filter(|_| modele.objet_vivant(reference).is_some())
+        .ok_or_else(|| format!("point de connexion introuvable ou supprimé : {reference}"))
+}
+
+/// Le câble vivant correspondant à la référence.
+fn cable_vivant<'a>(modele: &'a Modele, reference: &Ref) -> Result<&'a Cable, String> {
+    modele
+        .cables
+        .get(reference)
+        .filter(|_| modele.objet_vivant(reference).is_some())
+        .ok_or_else(|| format!("câble introuvable ou supprimé : {reference}"))
+}
+
+/// Le type (`typePoint`) d'un point de connexion (spec-journal §7.1).
+fn type_point_de(modele: &Modele, point: &Ref) -> String {
+    modele
+        .champs
+        .get(point)
+        .and_then(|champs| champs.get("typePoint"))
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn joint_vivant<'a>(modele: &'a Modele, reference: &Ref) -> Result<&'a str, String> {

@@ -71,6 +71,24 @@ pub struct PointConnexion {
     pub sens: String,
 }
 
+/// Câble routable entre un point de sortie et un point d'entrée de
+/// même type (spec-journal §7.2). Le chemin est : sortie, nœuds
+/// intermédiaires dans l'ordre du tracé, entrée. Chaque segment est
+/// `droit` par défaut ; `courbe` = spline tangente au segment adjacent
+/// (tangente horizontale aux points de connexion).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cable {
+    /// Le point de sortie (départ du tracé).
+    pub sortie: Ref,
+    /// Le point d'entrée (arrivée du tracé).
+    pub entree: Ref,
+    /// Les nœuds intermédiaires, dans l'ordre du tracé.
+    pub noeuds: Vec<Ref>,
+    /// Type des segments par index (`"courbe"` quand présent, `droit`
+    /// sinon) : `0..=noeuds.len()`.
+    pub types_segments: BTreeMap<usize, String>,
+}
+
 /// Modèle de conception en mémoire.
 ///
 /// Toutes les collections sont ordonnées ([`BTreeMap`]) pour garantir
@@ -99,6 +117,8 @@ pub struct Modele {
     pub points: BTreeMap<Ref, PointLiaison>,
     /// Points de connexion typés sur les bulles (spec-journal §7.1).
     pub points_connexion: BTreeMap<Ref, PointConnexion>,
+    /// Câbles routables par référence (spec-journal §7.2).
+    pub cables: BTreeMap<Ref, Cable>,
     /// Distances par paire d'objets (paire ordonnée par référence).
     pub distances: BTreeMap<(Ref, Ref), f64>,
     /// Réalisations par joint.
@@ -217,6 +237,17 @@ impl Modele {
                 .iter()
                 .filter(|(reference, point)| vivant(reference) && vivant(&point.bulle))
                 .map(|(reference, point)| (reference.clone(), point.clone()))
+                .collect(),
+            cables: self
+                .cables
+                .iter()
+                .filter(|(reference, cable)| {
+                    vivant(reference)
+                        && vivant(&cable.sortie)
+                        && vivant(&cable.entree)
+                        && cable.noeuds.iter().all(vivant)
+                })
+                .map(|(reference, cable)| (reference.clone(), cable.clone()))
                 .collect(),
             distances: self
                 .distances

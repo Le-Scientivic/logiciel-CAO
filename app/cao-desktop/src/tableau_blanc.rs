@@ -64,6 +64,30 @@ pub struct PointBord {
     pub type_point: String,
 }
 
+/// Outil actif du tableau (cdc §4.2, §4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outil {
+    /// Sélectionner, déplacer, entrer dans les bulles.
+    Selection,
+    /// Placer un point de connexion du sens donné.
+    Point(SensPoint),
+    /// Tracer un câble : clic sortie, clics nœuds, clic entrée.
+    Cable,
+    /// Basculer le type d'un segment (droit ↔ courbé).
+    TypeSegment,
+}
+
+/// Un câble affiché sur le plateau (cdc §4.3).
+pub struct CableAffiche {
+    /// Référence du câble dans le modèle.
+    pub reference: Ref,
+    /// Chemin monde : sortie, nœuds (ordre du tracé), entrée.
+    pub chemin: Vec<(f64, f64)>,
+    /// Type par segment : `true` = courbé (spline tangente), `false`
+    /// = droit.
+    pub courbes: Vec<bool>,
+}
+
 /// Un élément à afficher sur le tableau.
 pub struct ElementAffiche {
     /// Référence de l'objet du modèle.
@@ -101,6 +125,23 @@ pub enum EvenementTableau {
     CreationPoint {
         /// Position du centre du nouveau point.
         position: (f64, f64),
+    },
+    /// Clic de l'outil « câble » sur un point de connexion (élément du
+    /// plateau ou pastille d'une bulle) (cdc §4.3).
+    ClicPoint(Ref),
+    /// Clic de l'outil « câble » ailleurs : pose un nœud du tracé en
+    /// cours (cdc §4.3).
+    ClicFond {
+        /// Position monde du nœud.
+        position: (f64, f64),
+    },
+    /// Clic de l'outil « type de segment » près d'un segment de câble
+    /// (cdc §4.3).
+    ClicSegment {
+        /// Le câble visé.
+        cable: Ref,
+        /// L'index du segment (0..chemin-1).
+        index: usize,
     },
     /// Double-clic sur un élément (entrer dedans).
     Ouverture(Ref),
@@ -163,13 +204,15 @@ impl TableauBlanc {
     }
 
     /// Affiche le tableau et retourne les événements de la trame.
-    /// `outil_point` : sens du point à placer, `None` = outil sélection.
+    /// `trace` : points déjà posés du câble en cours de tracé.
     pub fn afficher(
         &mut self,
         ui: &mut egui::Ui,
         elements: &[ElementAffiche],
         selection: Option<&Ref>,
-        outil_point: Option<SensPoint>,
+        cables: &[CableAffiche],
+        trace: Option<&[(f64, f64)]>,
+        outil: Outil,
     ) -> Vec<EvenementTableau> {
         let (reponse, peintre) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         self.zone = reponse.rect;
@@ -195,6 +238,12 @@ impl TableauBlanc {
                     self.zoomer(point, molette);
                 }
             }
+        }
+
+        // Câbles (sous les éléments), puis tracé en cours (au-dessus).
+        self.dessiner_cables(&peintre, cables);
+        if let Some(points) = trace {
+            self.dessiner_trace(&peintre, points, pointeur);
         }
 
         // Éléments (avec aperçu de déplacement en cours).
@@ -229,25 +278,18 @@ impl TableauBlanc {
         if let Some(pointeur) = pointeur {
             let monde = self.ecran_vers_monde(pointeur.to_vec2());
             let position = (monde.x as f64, monde.y as f64);
-
-            // Outil « point de connexion » : chaque clic place un point.
-            if outil_point.is_some() {
-                if reponse.clicked() || reponse.double_clicked() {
-                    evenements.push(EvenementTableau::CreationPoint { position });
-                }
-                return evenements;
-            }
-
             let vise = element_a(monde, elements);
 
+            // Le pan reste disponible partout ; le déplacement
+            // d'éléments n'existe qu'avec l'outil sélection.
             if reponse.drag_started() {
-                self.interaction = match vise {
-                    Some((element, _)) => Interaction::Deplacement {
+                self.interaction = match (outil, vise) {
+                    (Outil::Selection, Some((element, _))) => Interaction::Deplacement {
                         reference: element.reference.clone(),
                         origine: pointeur,
                         position_initiale: element.position,
                     },
-                    None => Interaction::Pan {
+                    _ => Interaction::Pan {
                         origine: pointeur,
                         pan_initial: self.pan,
                     },
@@ -280,25 +322,64 @@ impl TableauBlanc {
                 }
                 self.interaction = Interaction::Aucune;
             }
-            if reponse.clicked() {
-                match vise {
-                    Some((element, _)) => {
-                        evenements.push(EvenementTableau::Selection(element.reference.clone()))
+
+            match outil {
+                Outil::Selection => {
+                    if reponse.clicked() {
+                        match vise {
+                            Some((element, _)) => evenements
+                                .push(EvenementTableau::Selection(element.reference.clone())),
+                            None => {
+                                // Un câble est sélectionnable au clic.
+                                match segment_proche(cables, monde, self.seuil_monde()) {
+                                    Some((cable, _)) => {
+                                        evenements.push(EvenementTableau::Selection(cable))
+                                    }
+                                    None => evenements.push(EvenementTableau::Deselection),
+                                }
+                            }
+                        }
                     }
-                    None => evenements.push(EvenementTableau::Deselection),
+                    if reponse.double_clicked() {
+                        match vise {
+                            Some((element, _)) => evenements
+                                .push(EvenementTableau::Ouverture(element.reference.clone())),
+                            None => evenements.push(EvenementTableau::Creation { position }),
+                        }
+                    }
                 }
-            }
-            if reponse.double_clicked() {
-                match vise {
-                    Some((element, _)) => {
-                        evenements.push(EvenementTableau::Ouverture(element.reference.clone()))
+                Outil::Point(_) => {
+                    if reponse.clicked() || reponse.double_clicked() {
+                        evenements.push(EvenementTableau::CreationPoint { position });
                     }
-                    None => evenements.push(EvenementTableau::Creation { position }),
+                }
+                Outil::Cable => {
+                    if reponse.clicked() {
+                        if let Some(reference) = point_vise(monde, elements) {
+                            evenements.push(EvenementTableau::ClicPoint(reference));
+                        } else {
+                            evenements.push(EvenementTableau::ClicFond { position });
+                        }
+                    }
+                }
+                Outil::TypeSegment => {
+                    if reponse.clicked() {
+                        if let Some((cable, index)) =
+                            segment_proche(cables, monde, self.seuil_monde())
+                        {
+                            evenements.push(EvenementTableau::ClicSegment { cable, index });
+                        }
+                    }
                 }
             }
         }
 
         evenements
+    }
+
+    /// Seuil de visée, en unités monde : assez large dézoomé.
+    fn seuil_monde(&self) -> f64 {
+        (10.0 / self.zoom as f64).max(6.0)
     }
 
     /// Ajuste pan et zoom pour que le contenu tienne dans la zone
@@ -561,6 +642,53 @@ impl TableauBlanc {
         self.dessiner_cote_points(peintre, &entrees, rect, SensPoint::Entree);
         self.dessiner_cote_points(peintre, &sorties, rect, SensPoint::Sortie);
     }
+
+    /// Dessine les câbles du plateau (cdc §4.3) : segments droits, ou
+    /// courbes = splines tangentes au segment adjacent (horizontales
+    /// aux points de connexion).
+    fn dessiner_cables(&self, peintre: &egui::Painter, cables: &[CableAffiche]) {
+        let contour = Stroke::new((1.8 * self.zoom).max(1.2), Color32::from_rgb(160, 175, 200));
+        for cable in cables {
+            let ecran: Vec<Pos2> = cable
+                .chemin
+                .iter()
+                .map(|point| self.monde_vers_ecran(Vec2::new(point.0 as f32, point.1 as f32)))
+                .collect();
+            for index in 0..ecran.len().saturating_sub(1) {
+                let points = if cable.courbes.get(index).copied().unwrap_or(false) {
+                    spline_segment(&ecran, index)
+                } else {
+                    vec![ecran[index], ecran[index + 1]]
+                };
+                for suite in points.windows(2) {
+                    peintre.line_segment([suite[0], suite[1]], contour);
+                }
+            }
+        }
+    }
+
+    /// Dessine le tracé de câble en cours : points posés + curseur.
+    fn dessiner_trace(
+        &self,
+        peintre: &egui::Painter,
+        points: &[(f64, f64)],
+        pointeur: Option<Pos2>,
+    ) {
+        let contour = Stroke::new(1.5, Color32::from_rgb(200, 215, 240));
+        let mut chemin: Vec<Pos2> = points
+            .iter()
+            .map(|point| self.monde_vers_ecran(Vec2::new(point.0 as f32, point.1 as f32)))
+            .collect();
+        if let Some(pointeur) = pointeur {
+            chemin.push(pointeur);
+        }
+        for point in &chemin {
+            peintre.circle_filled(*point, 3.0, Color32::from_rgb(200, 215, 240));
+        }
+        for suite in chemin.windows(2) {
+            peintre.line_segment([suite[0], suite[1]], contour);
+        }
+    }
 }
 
 /// L'élément sous un point monde, le cas échéant.
@@ -573,4 +701,192 @@ fn element_a(monde: Vec2, elements: &[ElementAffiche]) -> Option<(&ElementAffich
                 && (monde.y - element.position.1 as f32).abs() <= demi.y
         })
         .map(|element| (element, element.corps.taille()))
+}
+
+/// Les pastilles d'une bulle avec leurs positions monde (même layout
+/// que le dessin) : entrées au bord gauche, sorties au bord droit.
+fn positions_pastilles(element: &ElementAffiche) -> Vec<(&PointBord, (f64, f64))> {
+    let mut positions = Vec::new();
+    for (sens, cote) in [(SensPoint::Entree, -120.0), (SensPoint::Sortie, 120.0)] {
+        let memes: Vec<&PointBord> = element
+            .points
+            .iter()
+            .filter(|point| point.sens == sens)
+            .collect();
+        let pas = 150.0 / (memes.len() + 1) as f64;
+        for (index, point) in memes.iter().enumerate() {
+            positions.push((
+                *point,
+                (
+                    element.position.0 + cote,
+                    element.position.1 - 75.0 + pas * (index + 1) as f64,
+                ),
+            ));
+        }
+    }
+    positions
+}
+
+/// Le point de connexion visé par un clic de l'outil câble : un
+/// élément point du plateau, ou une pastille de bulle.
+fn point_vise(monde: Vec2, elements: &[ElementAffiche]) -> Option<Ref> {
+    for element in elements {
+        if let CorpsElement::Point { .. } = element.corps {
+            let demi = element.corps.taille() / 2.0;
+            if (monde.x - element.position.0 as f32).abs() <= demi.x
+                && (monde.y - element.position.1 as f32).abs() <= demi.y
+            {
+                return Some(element.reference.clone());
+            }
+        }
+    }
+    for element in elements {
+        if let CorpsElement::BulleA0 { .. } = element.corps {
+            for (_, position) in positions_pastilles(element) {
+                let dx = monde.x - position.0 as f32;
+                let dy = monde.y - position.1 as f32;
+                if dx * dx + dy * dy <= 14.0 * 14.0 {
+                    return Some(element_point_proche(element, position));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// La référence de la pastille à une position monde donnée.
+fn element_point_proche(element: &ElementAffiche, position: (f64, f64)) -> Ref {
+    positions_pastilles(element)
+        .into_iter()
+        .find(|(_, pastille)| *pastille == position)
+        .map(|(point, _)| point.reference.clone())
+        .expect("la position vient des pastilles de l'élément")
+}
+
+/// Le segment de câble le plus proche d'un point monde, sous le seuil.
+fn segment_proche(cables: &[CableAffiche], monde: Vec2, seuil: f64) -> Option<(Ref, usize)> {
+    let monde = (monde.x as f64, monde.y as f64);
+    let mut meilleur: Option<(f64, Ref, usize)> = None;
+    for cable in cables {
+        for index in 0..cable.chemin.len().saturating_sub(1) {
+            let points = if cable.courbes.get(index).copied().unwrap_or(false) {
+                spline_segment_monde(&cable.chemin, index)
+            } else {
+                vec![cable.chemin[index], cable.chemin[index + 1]]
+            };
+            for suite in points.windows(2) {
+                let distance = distance_point_segment(monde, suite[0], suite[1]);
+                if distance <= seuil && meilleur.as_ref().is_none_or(|(d, _, _)| distance < *d) {
+                    meilleur = Some((distance, cable.reference.clone(), index));
+                }
+            }
+        }
+    }
+    meilleur.map(|(_, cable, index)| (cable, index))
+}
+
+/// Distance d'un point à un segment [a, b].
+fn distance_point_segment(point: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let abx = b.0 - a.0;
+    let aby = b.1 - a.1;
+    let longueur2 = abx * abx + aby * aby;
+    if longueur2 == 0.0 {
+        return (point.0 - a.0).hypot(point.1 - a.1);
+    }
+    let t = (((point.0 - a.0) * abx + (point.1 - a.1) * aby) / longueur2).clamp(0.0, 1.0);
+    (point.0 - (a.0 + t * abx)).hypot(point.1 - (a.1 + t * aby))
+}
+
+/// Les tangentes unitaires d'un segment de spline : tangente au
+/// segment adjacent aux nœuds partagés, horizontale aux points de
+/// connexion (extrémités du chemin) (cdc §4.3).
+fn tangentes_segment(chemin: &[(f64, f64)], index: usize) -> ((f64, f64), (f64, f64)) {
+    let a = chemin[index];
+    let b = chemin[index + 1];
+    // Tangente au départ : extrémité → horizontale, sinon direction
+    // du segment précédent (continuité).
+    let depart = if index == 0 {
+        direction_horizontale(a, b)
+    } else {
+        direction_unitaire(chemin[index - 1], a)
+    };
+    // Tangente à l'arrivée : extrémité → horizontale, sinon direction
+    // du segment suivant.
+    let arrivee = if index + 2 == chemin.len() {
+        direction_horizontale(b, a)
+    } else {
+        direction_unitaire(b, chemin[index + 2])
+    };
+    (depart, arrivee)
+}
+
+/// Direction horizontale de `a` vers `b` (tangente aux points de
+/// connexion), repli sur la direction réelle si aligné verticalement.
+fn direction_horizontale(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    if (b.0 - a.0).abs() > 1e-9 {
+        ((b.0 - a.0).signum(), 0.0)
+    } else {
+        direction_unitaire(a, b)
+    }
+}
+
+/// Direction unitaire de `a` vers `b`.
+fn direction_unitaire(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let norme = dx.hypot(dy);
+    if norme == 0.0 {
+        (1.0, 0.0)
+    } else {
+        (dx / norme, dy / norme)
+    }
+}
+
+/// Échantillonne un segment courbé du chemin monde (spline d'Hermite,
+/// tangentes proportionnelles à la longueur du segment).
+fn spline_segment_monde(chemin: &[(f64, f64)], index: usize) -> Vec<(f64, f64)> {
+    let a = chemin[index];
+    let b = chemin[index + 1];
+    let (ta, tb) = tangentes_segment(chemin, index);
+    let longueur = (b.0 - a.0).hypot(b.1 - a.1);
+    hermite(a, b, ta, tb, longueur)
+}
+
+/// Échantillonne un segment courbé du chemin écran (spline d'Hermite).
+fn spline_segment(ecran: &[Pos2], index: usize) -> Vec<Pos2> {
+    let chemin: Vec<(f64, f64)> = ecran
+        .iter()
+        .map(|point| (point.x as f64, point.y as f64))
+        .collect();
+    spline_segment_monde(&chemin, index)
+        .into_iter()
+        .map(|(x, y)| Pos2::new(x as f32, y as f32))
+        .collect()
+}
+
+/// Spline cubique d'Hermite entre `a` et `b`, tangentes unitaires
+/// `ta`/`tb` (à l'arrivée, orientée vers l'avant du chemin).
+fn hermite(
+    a: (f64, f64),
+    b: (f64, f64),
+    ta: (f64, f64),
+    tb: (f64, f64),
+    longueur: f64,
+) -> Vec<(f64, f64)> {
+    const ECHANTILLONS: usize = 16;
+    (0..=ECHANTILLONS)
+        .map(|pas| {
+            let t = pas as f64 / ECHANTILLONS as f64;
+            let t2 = t * t;
+            let t3 = t2 * t;
+            let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+            let h10 = t3 - 2.0 * t2 + t;
+            let h01 = -2.0 * t3 + 3.0 * t2;
+            let h11 = t3 - t2;
+            (
+                h00 * a.0 + h10 * ta.0 * longueur + h01 * b.0 + h11 * tb.0 * longueur,
+                h00 * a.1 + h10 * ta.1 * longueur + h01 * b.1 + h11 * tb.1 * longueur,
+            )
+        })
+        .collect()
 }

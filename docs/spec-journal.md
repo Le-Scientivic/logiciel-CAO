@@ -153,17 +153,17 @@ Actions nécessaires au MOC (points de connexion, câbles routables, code bash).
 - Le type du point vit dans son champ `typePoint` (posé par `creerPointConnexion`, redéfini par `definirChamp(refPoint)("typePoint")("nouveauType")`) ; suppression par `supprimerObjet` (le point n'a pas de contenu, pas de cascade au-delà de lui-même).
 - **Environnement** : objet de type `environnement` (créé par `creerObjet`, invisible, jamais affiché comme élément), unique par projet (un seul vivant). Dans la vue initiale, l'application y range les points placés : ce sont les interactions du système avec le monde extérieur.
 
-### 7.2 Câbles routables
+### 7.2 Câbles routables — implémentée
 
 | Action | Signature | Sémantique |
 |---|---|---|
-| `creerCable` | `creerCable(refSortie)(refEntree):(refCable)` | Relie un point de sortie à un point d'entrée **de même type** |
-| `ajouterNoeud` | `ajouterNoeud(refCable)(x)(y):(refNoeud)` | Ajoute un nœud intermédiaire au câble, dans l'ordre du tracé |
+| `creerCable` | `creerCable(refProprietaire)(refSortie)(refEntree):(refCable)` | Relie un point de sortie à un point d'entrée **de même type** (`typePoint`), non déjà reliés ; le câble vit dans le propriétaire du plateau (bulle regardée ou environnement) |
+| `ajouterNoeud` | `ajouterNoeud(refCable)(x)(y):(refNoeud)` | Ajoute un nœud intermédiaire au câble, dans l'ordre du tracé (position posée par l'action) |
 | `deplacerNoeud` | `deplacerNoeud(refNoeud)(x)(y):()` | Déplace un nœud intermédiaire |
-| `definirTypeSegment` | `definirTypeSegment(refCable)(index)("droit"\|"courbe"):()` | Bascule le type du segment n°`index` (entre les nœuds `index` et `index+1`) |
+| `definirTypeSegment` | `definirTypeSegment(refCable)(index)("droit"\|"courbe"):()` | Bascule le type du segment n°`index` (entre les points `index` et `index+1` du chemin, `0..=noeuds`) |
 
-- Règles de rejeu prévues : `creerCable` exige deux points vivants de sens opposés (sortie → entrée) et de **même type**, non déjà reliés ; les nœuds appartiennent au câble ; l'index de segment est valide (`0..nœuds`).
-- Interprétation géométrique (affichage) : segment `droit` = ligne droite ; `courbe` = spline **tangente au segment adjacent** à chaque nœud partagé ; une extrémité étant un point de connexion, la tangence y est **horizontale**.
+- Règles de rejeu : `creerCable` exige deux points de connexion vivants de sens opposés (sortie → entrée) et de **même type**, la paire n'étant pas déjà reliée ; les nœuds (type `noeudCable`) appartiennent au câble (supprimés en cascade avec lui) ; l'index de segment est valide.
+- Interprétation géométrique (affichage) : segment `droit` = ligne droite ; `courbe` = spline **tangente au segment adjacent** à chaque nœud partagé ; une extrémité étant un point de connexion, la tangence y est **horizontale**. Les positions des nœuds vivent dans la carte des positions (`deplacerObjet`/`deplacerNoeud`).
 
 ### 7.3 Champs MOC
 

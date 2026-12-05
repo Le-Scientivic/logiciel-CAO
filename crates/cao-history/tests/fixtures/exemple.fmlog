@@ -25,3 +25,8 @@ alice@2025-06-01T10:21:00Z definirChamp(connexion-1)("typePoint")("tension"):();
 alice@2025-06-01T10:22:00Z creerObjet(racine)("environnement"):(environnement-1);
 alice@2025-06-01T10:23:00Z creerPointConnexion(environnement-1)("entree")("lumiere"):(connexion-3);
 alice@2025-06-01T10:24:00Z deplacerObjet(connexion-3)(-200)(0):();
+alice@2025-06-01T10:25:00Z creerPointConnexion(environnement-1)("sortie")("lumiere"):(connexion-4);
+alice@2025-06-01T10:26:00Z creerCable(environnement-1)(connexion-4)(connexion-3):(cable-1);
+alice@2025-06-01T10:27:00Z ajouterNoeud(cable-1)(-150)(30):(noeud-1);
+alice@2025-06-01T10:28:00Z deplacerNoeud(noeud-1)(-140)(25):();
+alice@2025-06-01T10:29:00Z definirTypeSegment(cable-1)(1)("courbe"):();

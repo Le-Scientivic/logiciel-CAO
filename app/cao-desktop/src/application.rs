@@ -6,7 +6,8 @@
 
 use crate::projet::{ErreurProjet, Projet, FICHIER_JOURNAL};
 use crate::tableau_blanc::{
-    CorpsElement, ElementAffiche, EvenementTableau, PointBord, SensPoint, TableauBlanc,
+    CableAffiche, CorpsElement, ElementAffiche, EvenementTableau, Outil, PointBord, SensPoint,
+    TableauBlanc,
 };
 use cao_history::Transaction;
 use cao_model::{Ref, TypeObjet};
@@ -64,6 +65,15 @@ pub struct Message {
     expiration: Instant,
 }
 
+/// Tracé de câble en cours (cdc §4.3) : point de sortie de départ et
+/// nœuds déjà posés.
+struct TraceCable {
+    /// Le point de sortie d'où part le tracé.
+    depart: Ref,
+    /// Les nœuds déjà posés (positions monde, ordre du tracé).
+    noeuds: Vec<(f64, f64)>,
+}
+
 fn signaler(message: &mut Option<Message>, texte: impl Into<String>, erreur: bool) {
     *message = Some(Message {
         texte: texte.into(),
@@ -100,11 +110,12 @@ pub struct Editeur {
     tampon_parametre_nom: String,
     /// Tampon de la valeur du prochain paramètre libre.
     tampon_parametre_valeur: String,
-    /// Outil actif : sens du point de connexion à placer, `None` =
-    /// outil sélection (cdc §4.2).
-    outil_point: Option<SensPoint>,
+    /// Outil actif du tableau (cdc §4.2, §4.3).
+    outil: Outil,
     /// Tampon du type des prochains points placés.
     tampon_point_type: String,
+    /// Tracé de câble en cours (cdc §4.3).
+    trace: Option<TraceCable>,
     /// Le prochain point créé depuis l'inspecteur est-il une entrée ?
     inspecteur_point_entree: bool,
     /// Tampons du type de chaque point de la bulle sélectionnée.
@@ -132,8 +143,9 @@ impl Editeur {
             tampons: BTreeMap::new(),
             tampon_parametre_nom: String::new(),
             tampon_parametre_valeur: String::new(),
-            outil_point: None,
+            outil: Outil::Selection,
             tampon_point_type: String::new(),
+            trace: None,
             inspecteur_point_entree: true,
             tampons_points: BTreeMap::new(),
             tampon_titre: String::new(),
@@ -409,10 +421,11 @@ impl Editeur {
         self.tampons.insert(champ.to_string(), valeur.to_string());
     }
 
-    /// Sélectionne l'outil de placement de points, `None` = outil
-    /// sélection (tests et barre d'outils).
-    pub fn choisir_outil_point(&mut self, sens: Option<SensPoint>) {
-        self.outil_point = sens;
+    /// Sélectionne l'outil du tableau (tests et barre d'outils).
+    /// Changer d'outil annule le tracé de câble en cours.
+    pub fn choisir_outil(&mut self, outil: Outil) {
+        self.outil = outil;
+        self.trace = None;
     }
 
     /// Saisit le type des prochains points placés (tests et barre
@@ -469,6 +482,17 @@ impl Editeur {
             }
             EvenementTableau::CreationPoint { position } => {
                 self.placer_point(position, auteur, message);
+            }
+            EvenementTableau::ClicPoint(reference) => {
+                self.clic_point_cable(reference, auteur, message);
+            }
+            EvenementTableau::ClicFond { position } => {
+                if let Some(trace) = &mut self.trace {
+                    trace.noeuds.push(position);
+                }
+            }
+            EvenementTableau::ClicSegment { cable, index } => {
+                self.basculer_segment(&cable, index, auteur, message);
             }
             EvenementTableau::Ouverture(reference) => self.entrer(&reference),
         }
@@ -581,7 +605,7 @@ impl Editeur {
         auteur: &str,
         message: &mut Option<Message>,
     ) {
-        let Some(sens_point) = self.outil_point else {
+        let Outil::Point(sens_point) = self.outil else {
             return;
         };
         let type_point = self.tampon_point_type.trim().to_string();
@@ -673,6 +697,231 @@ impl Editeur {
         self.tampons_points.insert(point, type_point);
     }
 
+    /// La position monde d'un point de connexion **sur le plateau
+    /// courant** : la sienne s'il est un élément du plateau (enfant du
+    /// propriétaire), sinon celle de sa pastille sur le bord de sa
+    /// bulle, regardée depuis l'extérieur (même layout que le dessin).
+    fn position_du_point(&self, point: &Ref) -> (f64, f64) {
+        let Some(connexion) = self.projet.modele.points_connexion.get(point) else {
+            return (0.0, 0.0);
+        };
+        // Élément du plateau courant : sa position lui appartient.
+        if connexion.bulle == self.proprietaire_points() {
+            return self
+                .projet
+                .modele
+                .positions
+                .get(point)
+                .copied()
+                .unwrap_or((0.0, 0.0));
+        }
+        // Pastille d'une bulle affichée : position dérivée du bord.
+        let position_bulle = self
+            .projet
+            .modele
+            .positions
+            .get(&connexion.bulle)
+            .copied()
+            .unwrap_or((0.0, 0.0));
+        let points = self.points_de(&connexion.bulle);
+        let (sens_voulu, cote) = if connexion.sens == "sortie" {
+            (SensPoint::Sortie, 120.0)
+        } else {
+            (SensPoint::Entree, -120.0)
+        };
+        let memes: Vec<_> = points
+            .iter()
+            .filter(|(_, sens, _)| *sens == sens_voulu)
+            .collect();
+        let index = memes
+            .iter()
+            .position(|(reference, _, _)| reference == point)
+            .unwrap_or(0);
+        let pas = 150.0 / (memes.len() + 1) as f64;
+        (
+            position_bulle.0 + cote,
+            position_bulle.1 - 75.0 + pas * (index + 1) as f64,
+        )
+    }
+
+    /// Les câbles du plateau courant, prêts à dessiner (cdc §4.3).
+    pub fn cables_du_plateau(&self) -> Vec<CableAffiche> {
+        let proprietaire = self.proprietaire_points();
+        self.projet
+            .enfants_vivants(&proprietaire)
+            .into_iter()
+            .filter(|reference| {
+                self.projet
+                    .modele
+                    .objet_vivant(reference)
+                    .is_some_and(|objet| objet.type_objet == TypeObjet::Cable)
+                    && self.projet.modele.cables.contains_key(reference)
+            })
+            .filter_map(|reference| {
+                let cable = self.projet.modele.cables.get(&reference)?;
+                let mut chemin = vec![self.position_du_point(&cable.sortie)];
+                for noeud in &cable.noeuds {
+                    chemin.push(
+                        self.projet
+                            .modele
+                            .positions
+                            .get(noeud)
+                            .copied()
+                            .unwrap_or((0.0, 0.0)),
+                    );
+                }
+                chemin.push(self.position_du_point(&cable.entree));
+                let courbes = (0..chemin.len().saturating_sub(1))
+                    .map(|index| {
+                        cable.types_segments.get(&index).map(String::as_str) == Some("courbe")
+                    })
+                    .collect();
+                Some(CableAffiche {
+                    reference,
+                    chemin,
+                    courbes,
+                })
+            })
+            .collect()
+    }
+
+    /// Les points déjà posés du tracé en cours (départ + nœuds),
+    /// pour l'aperçu élastique.
+    fn points_trace(&self) -> Vec<(f64, f64)> {
+        match &self.trace {
+            Some(trace) => {
+                let mut points = vec![self.position_du_point(&trace.depart)];
+                points.extend(trace.noeuds.iter().copied());
+                points
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// Un clic de l'outil câble sur un point (cdc §4.3) : départ sur
+    /// une sortie, nœuds sur le fond, arrivée sur une entrée du même
+    /// type.
+    fn clic_point_cable(&mut self, reference: Ref, auteur: &str, message: &mut Option<Message>) {
+        let Some(connexion) = self
+            .projet
+            .modele
+            .points_connexion
+            .get(&reference)
+            .filter(|_| self.projet.modele.objet_vivant(&reference).is_some())
+            .cloned()
+        else {
+            return;
+        };
+        match self.trace.take() {
+            None => {
+                if connexion.sens != "sortie" {
+                    signaler(
+                        message,
+                        "Le tracé d'un câble part d'un point de sortie.",
+                        true,
+                    );
+                    return;
+                }
+                self.trace = Some(TraceCable {
+                    depart: reference,
+                    noeuds: Vec::new(),
+                });
+            }
+            Some(trace) => {
+                if reference == trace.depart {
+                    self.trace = Some(trace);
+                    return;
+                }
+                if connexion.sens != "entree" {
+                    signaler(message, "Le tracé se termine sur un point d'entrée.", true);
+                    self.trace = Some(trace);
+                    return;
+                }
+                let type_depart = self.champ_de(&trace.depart, "typePoint");
+                let type_arrivee = self.champ_de(&reference, "typePoint");
+                if type_depart != type_arrivee {
+                    signaler(
+                        message,
+                        format!("Types différents : « {type_depart} » et « {type_arrivee} »."),
+                        true,
+                    );
+                    self.trace = Some(trace);
+                    return;
+                }
+                let proprietaire = self.proprietaire_points();
+                let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+                let cable = match transaction.creer_cable(&proprietaire, &trace.depart, &reference)
+                {
+                    Ok(cable) => cable,
+                    Err(erreur) => {
+                        signaler(message, erreur.to_string(), true);
+                        return;
+                    }
+                };
+                for (x, y) in &trace.noeuds {
+                    if transaction.ajouter_noeud(&cable, *x, *y).is_err() {
+                        signaler(message, "nœud impossible", true);
+                        return;
+                    }
+                }
+                self.appliquer(transaction, message);
+                signaler(message, "Câble tracé.", false);
+                self.selection = Some(cable);
+            }
+        }
+    }
+
+    /// Annule le tracé de câble en cours (touche Échap).
+    pub fn annuler_trace(&mut self) {
+        self.trace = None;
+    }
+
+    /// Bascule le type d'un segment de câble : droit ↔ courbé
+    /// (cdc §4.3).
+    fn basculer_segment(
+        &mut self,
+        cable: &Ref,
+        index: usize,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let courbe =
+            self.projet.modele.cables.get(cable).is_some_and(|c| {
+                c.types_segments.get(&index).map(String::as_str) == Some("courbe")
+            });
+        let nouveau = if courbe { "droit" } else { "courbe" };
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.definir_type_segment(cable, index, nouveau) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
+    }
+
+    /// Les câbles vivants touchés par un objet : ceux dont un
+    /// extrémité est l'objet, ou appartient à sa bulle porteuse.
+    fn cables_touches(&self, cible: &Ref) -> Vec<Ref> {
+        self.projet
+            .modele
+            .cables
+            .iter()
+            .filter(|(_, cable)| {
+                let proprietaire = |point: &Ref| {
+                    self.projet
+                        .modele
+                        .points_connexion
+                        .get(point)
+                        .map(|connexion| connexion.bulle.clone())
+                };
+                cable.sortie == *cible
+                    || cable.entree == *cible
+                    || proprietaire(&cable.sortie).as_ref() == Some(cible)
+                    || proprietaire(&cable.entree).as_ref() == Some(cible)
+            })
+            .map(|(reference, _)| reference.clone())
+            .collect()
+    }
+
     /// Borne l'abscisse d'un point du sens donné contre les points
     /// déjà présents sur le plateau (cdc §4.2) : les entrées restent à
     /// gauche des sorties.
@@ -741,9 +990,13 @@ impl Editeur {
         self.tampons.insert("typePoint".to_string(), type_point);
     }
 
-    /// Supprime un point de connexion (historisé, spec-journal §7.1).
+    /// Supprime un point de connexion (historisé, spec-journal §7.1),
+    /// avec les câbles qui s'y raccordent.
     pub fn supprimer_point(&mut self, point: &Ref, auteur: &str, message: &mut Option<Message>) {
         let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        for cable in self.cables_touches(point) {
+            let _ = transaction.supprimer_objet(&cable);
+        }
         if let Err(erreur) = transaction.supprimer_objet(point) {
             signaler(message, erreur.to_string(), true);
             return;
@@ -777,12 +1030,16 @@ impl Editeur {
         self.appliquer(transaction, message);
     }
 
-    /// Supprime l'élément sélectionné (la suppression est historisée).
+    /// Supprime l'élément sélectionné (la suppression est historisée) ;
+    /// les câbles raccordés suivent.
     pub fn supprimer_selection(&mut self, auteur: &str, message: &mut Option<Message>) {
         let Some(reference) = self.selection.clone() else {
             return;
         };
         let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        for cable in self.cables_touches(&reference) {
+            let _ = transaction.supprimer_objet(&cable);
+        }
         if let Err(erreur) = transaction.supprimer_objet(&reference) {
             signaler(message, erreur.to_string(), true);
             return;
@@ -1078,10 +1335,25 @@ fn afficher_editeur(
         afficher_barre_outils(ui, editeur, auteur, message);
         let elements = editeur.elements();
         let selection = editeur.selection.clone();
-        let outil_point = editeur.outil_point;
-        let evenements = editeur
-            .tableau
-            .afficher(ui, &elements, selection.as_ref(), outil_point);
+        let cables = editeur.cables_du_plateau();
+        let points_trace = editeur.points_trace();
+        let trace: Option<&[(f64, f64)]> = if editeur.trace.is_some() {
+            Some(&points_trace)
+        } else {
+            None
+        };
+        // Échap : annule le tracé de câble en cours.
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            editeur.annuler_trace();
+        }
+        let evenements = editeur.tableau.afficher(
+            ui,
+            &elements,
+            selection.as_ref(),
+            &cables,
+            trace,
+            editeur.outil,
+        );
         for evenement in evenements {
             editeur.traiter_evenement(evenement, auteur, message);
         }
@@ -1194,36 +1466,69 @@ fn afficher_barre_outils(
         // tableau place un point du sens choisi.
         if ui
             .selectable_label(
-                editeur.outil_point == Some(SensPoint::Entree),
+                matches!(editeur.outil, Outil::Point(SensPoint::Entree)),
                 "← Point d'entrée",
             )
             .clicked()
         {
-            editeur.outil_point = if editeur.outil_point == Some(SensPoint::Entree) {
-                None
+            let outil = if matches!(editeur.outil, Outil::Point(SensPoint::Entree)) {
+                Outil::Selection
             } else {
-                Some(SensPoint::Entree)
+                Outil::Point(SensPoint::Entree)
             };
+            editeur.choisir_outil(outil);
         }
         if ui
             .selectable_label(
-                editeur.outil_point == Some(SensPoint::Sortie),
+                matches!(editeur.outil, Outil::Point(SensPoint::Sortie)),
                 "Point de sortie →",
             )
             .clicked()
         {
-            editeur.outil_point = if editeur.outil_point == Some(SensPoint::Sortie) {
-                None
+            let outil = if matches!(editeur.outil, Outil::Point(SensPoint::Sortie)) {
+                Outil::Selection
             } else {
-                Some(SensPoint::Sortie)
+                Outil::Point(SensPoint::Sortie)
             };
+            editeur.choisir_outil(outil);
         }
-        if editeur.outil_point.is_some() {
+        if matches!(editeur.outil, Outil::Point(_)) {
             egui::TextEdit::singleline(&mut editeur.tampon_point_type)
                 .hint_text("type (tension, integer, ...)")
                 .desired_width(160.0)
                 .show(ui);
             ui.small("Cliquez le tableau pour placer le point.");
+        }
+        ui.separator();
+        // Outil « câble » (cdc §4.3) : sortie → nœuds → entrée.
+        if ui
+            .selectable_label(editeur.outil == Outil::Cable, "Câble")
+            .clicked()
+        {
+            let outil = if editeur.outil == Outil::Cable {
+                Outil::Selection
+            } else {
+                Outil::Cable
+            };
+            editeur.choisir_outil(outil);
+        }
+        if editeur.outil == Outil::Cable {
+            ui.small("Clic : sortie — clics : nœuds — clic : entrée — Échap : annuler");
+        }
+        // Outil « type de segment » (cdc §4.3) : droit ↔ courbé.
+        if ui
+            .selectable_label(editeur.outil == Outil::TypeSegment, "Type de segment")
+            .clicked()
+        {
+            let outil = if editeur.outil == Outil::TypeSegment {
+                Outil::Selection
+            } else {
+                Outil::TypeSegment
+            };
+            editeur.choisir_outil(outil);
+        }
+        if editeur.outil == Outil::TypeSegment {
+            ui.small("Cliquez un segment de câble : droit ↔ courbé.");
         }
         ui.separator();
         ui.label(format!("Zoom : {:.0} %", editeur.tableau.zoom() * 100.0));
@@ -1254,6 +1559,16 @@ fn afficher_inspecteur(
         .is_some_and(|objet| objet.type_objet == TypeObjet::PointConnexion)
     {
         afficher_inspecteur_point(ui, editeur, &reference, auteur, message);
+        return;
+    }
+    // Un câble aussi (cdc §4.3).
+    if editeur
+        .projet
+        .modele
+        .objet_vivant(&reference)
+        .is_some_and(|objet| objet.type_objet == TypeObjet::Cable)
+    {
+        afficher_inspecteur_cable(ui, editeur, &reference, auteur, message);
         return;
     }
     ui.heading("Bulle sélectionnée");
@@ -1461,6 +1776,31 @@ fn afficher_inspecteur_point(
     }
     ui.add_space(8.0);
     if ui.button("Supprimer le point").clicked() {
+        editeur.supprimer_point(reference, auteur, message);
+    }
+}
+
+/// Inspecteur d'un câble (cdc §4.3) : extrémités, nœuds, suppression.
+fn afficher_inspecteur_cable(
+    ui: &mut egui::Ui,
+    editeur: &mut Editeur,
+    reference: &Ref,
+    auteur: &str,
+    message: &mut Option<Message>,
+) {
+    ui.heading("Câble");
+    let Some(cable) = editeur.projet.modele.cables.get(reference).cloned() else {
+        return;
+    };
+    ui.label(format!(
+        "sortie « {} » → entrée « {} »",
+        editeur.champ_de(&cable.sortie, "typePoint"),
+        editeur.champ_de(&cable.entree, "typePoint")
+    ));
+    ui.label(format!("{} nœud(s) intermédiaire(s)", cable.noeuds.len()));
+    ui.small("Outil « Type de segment » : cliquez un segment pour basculer droit ↔ courbé.");
+    ui.add_space(8.0);
+    if ui.button("Supprimer le câble").clicked() {
         editeur.supprimer_point(reference, auteur, message);
     }
 }
