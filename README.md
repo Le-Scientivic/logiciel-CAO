@@ -1,32 +1,34 @@
 # logiciel-CAO
 
-Un logiciel de CAO open source avec un nouveau paradigme : une **conception fonctionnelle** des produits — on conçoit d'abord ce que le produit *fait* (analyse fonctionnelle A0, schémas cinématiques), avant de concevoir ce qu'il *est* (modèle 3D).
+Un logiciel open source de **conception fonctionnelle** — on conçoit d'abord ce que le système *fait* (analyse fonctionnelle A0), puis chaque bulle descend vers sa réalisation : du code, de l'électronique, de la mécanique... **tout dans un même projet**, sans modes séparés.
 
 Caractéristiques fondatrices :
 
-- **Historique collaboratif intégré au fichier** : le projet est un journal texte d'actions (`action(entrées):(sorties);`), fusionnable entre utilisateurs (modèle push/pull type git) et compactable à la demande.
-- **Tableaux blancs navigables** : on entre dans chaque élément (bulle, joint...) pour le détailler au niveau inférieur.
-- **Variantes natives** : plusieurs solutions alternatives pour un même besoin, avec navigation et compteur.
-- **Socle multi-modes** : la modélisation 3D est le premier mode ; d'autres (programmation, simulation) s'y brancheront.
+- **Historique collaboratif intégré au fichier** : le projet est un journal texte d'actions (`action(entrées):(sorties);`, format `fmlog`), fusionnable entre utilisateurs et compactable à la demande.
+- **Tableaux blancs navigables** : on entre dans chaque bulle (double-clic) pour la détailler au niveau inférieur.
+- **Points de connexion typés et câbles routables** : entrées à gauche, sorties à droite, types libres (tension, integer, énergie méca...) ; câbles à nœuds, segments droits ou courbes (splines tangentes).
+- **Bibliothèque applicative** : des bulles réutilisables entre projets, représentées en fonctions avec dépendances.
+- **Exécution** : bouton Run — les codes bash des bulles s'exécutent dans un conteneur Docker, les sorties s'affichent sous les bulles.
+
+> Itération actuelle : **MOC** (maquette opérationnelle de concept). L'application précédente (modes séparés, éditeur électronique) est archivée sur la branche `archive/appli-modes-pre-moc`.
 
 ## Documentation
 
-- [Cahier des charges](docs/cahier-des-charges.md) — le quoi : exigences fonctionnelles et non fonctionnelles.
-- [Choix technologiques](docs/choix-technologiques.md) — le avec quoi : Rust, egui, wgpu, organisation du code.
-- [Feuille de route](docs/roadmap.md) — le quand : phases, critères d'acceptation, suivi.
-
-## Lancer l'application
-
-```bash
-cargo run -p cao-desktop
-```
-
-Linux requis : Wayland ou X11 (dialogues via le portail XDG, présent sur les bureaux modernes).
+- [Cahier des charges](docs/cahier-des-charges.md) — le quoi : périmètre MOC, points de connexion, bibliothèque, exécution.
+- [Choix technologiques](docs/choix-technologiques.md) — le avec quoi : Rust, egui, Docker, bibliothèque JSON.
+- [Feuille de route](docs/roadmap.md) — le quand : phases M1-M5, critères d'acceptation, sources des recherches.
+- [Spécification du journal](docs/spec-journal.md) — le format exact : catalogue v1 implémenté, v2 MOC prévu.
 
 ## État du projet
 
-Phases 0 à 4 de la feuille de route terminées : format du journal d'actions (`fmlog`) spécifié et implémenté, moteur d'historique complet dans `cao-history` (rejeu, transactions, fusion, compaction), application desktop egui avec page d'accueil des modes, gestion de projet, tableau blanc, inspecteur et panneau journal ; **éditeur de diagramme A0** (bulles, contraintes, action, élément réalisateur en bouton, flèches typées reliables, navigation par niveaux, variantes) et **mode Électronique** : schéma électronique avec barre de sélection de composants, catalogue créable (nom, broches entrées/sorties, fiche technique PDF liée), rotation des broches le texte restant horizontal. Prochaine étape : phase 5, la synchronisation multi-machine type git (push/pull + fusion assistée) — ou la reprise du mode mécanique (schéma cinématique, cœur déjà prêt).
+Socle terminé et testé : format `fmlog` (parseur, round-trip), moteur d'historique complet dans `cao-history` (rejeu déterministe, transactions, fusion sémantique, compaction). Le MOC redémarre l'application : phases M1 (application unifiée, bulles enrichies) à M5 (exécution Docker) à venir — voir la feuille de route.
+
+## Lancer l'application
+
+L'application desktop sera reconstruite en phase M1 (`cargo run -p cao-desktop`).
+
+Linux requis : Wayland ou X11. Pour le Run (phase M5) : **Docker**.
 
 ## Licence
 
-À déterminer (voir question ouverte n°1 du cahier des charges).
+À déterminer — le projet reste privé sans licence pendant le développement (question ouverte n°1 du cahier des charges).

@@ -139,7 +139,38 @@ Catalogue des joints v1 (`"typeJoint"`) : `pivot`, `glissiere`, `ponctuelle`, `a
 - `fixerDistance` exige une distance positive ou nulle ; la paire est non ordonnée (la dernière écriture gagne).
 - Les noms de champs de `definirChamp` sont libres (extensibilité) ; les champs internes du moteur réservent le préfixe `~` (ex. `~realisation`, `~varianteActive`).
 
-## 7. Validité et historique
+## 7. Catalogue v2 — MOC (prévu, pas encore implémenté)
+
+Actions nécessaires au MOC (points de connexion, câbles routables, code bash). Elles suivent les mêmes règles (arité, références neuves, cascade). À figer avant implémentation.
+
+### 7.1 Points de connexion
+
+| Action | Signature | Sémantique |
+|---|---|---|
+| `creerPointConnexion` | `creerPointConnexion(refBulle)("sens")("type"):(refPoint)` | Crée un point d'entrée (`"entree"`) ou de sortie (`"sortie"`) sur une bulle ; `"type"` est libre (`tension`, `integer`, `energieMeca`...) |
+
+- Le point vit dans la bulle (parent), comme l'élément réalisateur ; il est masqué du plateau de décomposition et affiché sur les bords (gauche entrées, droite sorties).
+- Le type du point se redéfinit par `definirChamp(refPoint)("typePoint")("nouveauType")` ; suppression par `supprimerObjet` (sans cascade de contenu).
+
+### 7.2 Câbles routables
+
+| Action | Signature | Sémantique |
+|---|---|---|
+| `creerCable` | `creerCable(refSortie)(refEntree):(refCable)` | Relie un point de sortie à un point d'entrée **de même type** |
+| `ajouterNoeud` | `ajouterNoeud(refCable)(x)(y):(refNoeud)` | Ajoute un nœud intermédiaire au câble, dans l'ordre du tracé |
+| `deplacerNoeud` | `deplacerNoeud(refNoeud)(x)(y):()` | Déplace un nœud intermédiaire |
+| `definirTypeSegment` | `definirTypeSegment(refCable)(index)("droit"\|"courbe"):()` | Bascule le type du segment n°`index` (entre les nœuds `index` et `index+1`) |
+
+- Règles de rejeu prévues : `creerCable` exige deux points vivants de sens opposés (sortie → entrée) et de **même type**, non déjà reliés ; les nœuds appartiennent au câble ; l'index de segment est valide (`0..nœuds`).
+- Interprétation géométrique (affichage) : segment `droit` = ligne droite ; `courbe` = spline **tangente au segment adjacent** à chaque nœud partagé ; une extrémité étant un point de connexion, la tangence y est **horizontale**.
+
+### 7.3 Champs MOC
+
+Champs ajoutés au catalogue libre de `definirChamp` : `codeDebut` / `codeFin` (code bash d'une bulle — l'échappement multi-lignes des littéraux texte doit être figé : proposition, `\n` interprété au rejeu), `typePoint` (type d'un point de connexion), et les paramètres libres de bulles (noms libres, hors préfixe `~`).
+
+> Note : les entrées de la bibliothèque (fonctions, dépendances) ne sont pas des actions du journal : la bibliothèque vit au niveau de l'application (fichiers dédiés), et l'insertion d'une bulle de bibliothèque **génère** les actions habituelles dans le journal du projet.
+
+## 8. Validité et historique
 
 - **Ordre** : les entrées se rejouent de haut en bas. Une action ne peut consommer une référence qu'**après** l'action qui l'a produite (sauf `racine`).
 - **Conflit** (fusion) : deux actions qui touchent le même objet avec des effets incompatibles (ex. deux `renommerObjet` différents sur le même objet après divergence).
@@ -152,7 +183,7 @@ Catalogue des joints v1 (`"typeJoint"`) : `pivot`, `glissiere`, `ponctuelle`, `a
 
   La marque porte l'estampille de compaction, son auteur, et l'empreinte du journal compacté : **FNV-1a 64 bits** (hexadécimal, 16 chiffres) du texte sérialisé du journal compacté, marque exclue. Elle identifie le point de convergence. Lors d'une fusion, l'application signale à l'utilisateur un historique antérieur à une compaction (CDC §3.4) : préfixe commun vide (refus explicite), ou marque présente d'un seul côté (avertissement).
 
-## 8. Ce que le format garantit
+## 9. Ce que le format garantit
 
 | Garantie | Mécanisme |
 |---|---|

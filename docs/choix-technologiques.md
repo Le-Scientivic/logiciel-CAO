@@ -1,18 +1,18 @@
 # Choix technologiques
 
-> Statut : v0.1. Décisions revues à chaque phase de la roadmap ; toute révision doit être documentée ici.
+> Statut : v1.0 (réécriture MOC). Décisions revues à chaque phase de la roadmap ; toute révision doit être documentée ici.
 
 ## 1. Décision centrale : Rust de bout en bout, cœur séparé de l'UI
 
 Le projet est écrit **principalement en Rust**, conformément à l'objectif initial, avec une règle d'architecture non négociable :
 
-> Le **cœur** (modèle de conception, journal d'actions, fusion, compaction, import/export, géométrie) ne dépend **d'aucune bibliothèque d'interface**. L'**UI** est un client du cœur, au même titre qu'un futur serveur.
+> Le **cœur** (modèle de conception, journal d'actions, fusion, compaction, import/export, exécution) ne dépend **d'aucune bibliothèque d'interface**. L'**UI** est un client du cœur, au même titre qu'un futur serveur.
 
 Justification :
 
 - Le cœur doit pouvoir tourner demain **sur un serveur** (headless) avec une UI distante — décision actée dès maintenant.
 - Le journal d'actions est le format de fichier : sa cohérence ne doit jamais dépendre de l'UI.
-- Rust offre : typage fort pour un modèle de données intransigeant, tests facilités, performance pour le rejeu du journal et le rendu 3D, un seul outilchain.
+- Rust offre : typage fort pour un modèle de données intransigeant, tests facilités, performance pour le rejeu du journal, un seul outilchain.
 
 ## 2. Organisation du code : workspace multi-crates
 
@@ -20,16 +20,18 @@ Justification :
 logiciel-cao/
 ├── Cargo.toml                # workspace
 ├── crates/
-│   ├── cao-model/            # Modèle de conception en mémoire (objets, bulles, joints,
-│   │                         #   variantes, hiérarchie, références/IDs)
+│   ├── cao-model/            # Modèle de conception en mémoire (objets, bulles,
+│   │                         #   points de connexion, hiérarchie, références/IDs)
 │   ├── cao-journal/          # Format du journal : parseur, sérialiseur, validation (NF-5)
-│   ├── cao-history/          # Rejeu, transactions, undo, fusion (merge), compaction
-│   ├── cao-sync/             # Push/pull type git (transport du dossier projet)
-│   ├── cao-geom/             # Géométrie et cinématique (points, distances, joints, plus
-│   │                         #   tard triangulation pour le rendu)
-│   └── cao-import/           # Import externe + intégration de résultats de simulation
+│   ├── cao-history/          # Rejeu, transactions, fusion (merge), compaction
+│   ├── cao-exec/             # (MOC, M5) Exécution : assemblage des programmes,
+│   │                         #   pilotage Docker, lecture des sorties
+│   ├── cao-biblio/           # (MOC, M4) Bibliothèque applicative : fonctions,
+│   │                         #   dépendances transitives, instanciation
+│   ├── cao-sync/             # (S2) Push/pull type git (transport du dossier projet)
+│   └── cao-import/           # (plus tard) Import externe + résultats de simulation
 ├── app/
-│   └── cao-desktop/          # Binaire : application desktop (UI egui)
+│   └── cao-desktop/          # Binaire : application desktop (UI egui) — un projet unique
 └── docs/
 ```
 
@@ -38,80 +40,120 @@ Règles :
 - `cao-model` est la seule source de vérité des types de données ; les autres crates cœur la consomment.
 - Les crates `cao-*` n'ont **pas** de dépendance vers egui/wgpu.
 - L'UI n'écrit **jamais** dans le journal directement : elle émet des intentions d'action, le cœur les transforme en actions du journal.
+- L'application unifiée n'a **pas de modes** : un projet contient toute la conception (NF-4).
 
 ## 3. Interface utilisateur : egui + wgpu
 
-**Décision : `egui` (via `eframe`) pour l'UI, `wgpu` pour le rendu 3D.**
+**Décision : `egui` (via `eframe`) pour l'UI, `wgpu` pour le rendu 3D (futur).**
 
 ### 3.1 Pourquoi egui
 
-- **Tableaux blancs et éditeurs de diagrammes** (A0, schémas cinématiques) : le mode immédiat d'egui est idéal pour dessiner librement des bulles, flèches et joints, gérer pan/zoom, hit-testing, drag&drop — exactement notre cas d'usage principal.
-- **Un seul langage** : pas de front TypeScript ni de pont JS↔Rust à maintenir ; toute la logique d'UI reste en Rust, cohérent avec l'objectif « principalement en Rust ».
-- **Écosystème 3D** : intégration directe de `wgpu` à l'intérieur d'une fenêtre egui (`egui-wgpu`) pour les visualiseurs 3D.
-- **Linux first** : support X11 et Wayland correct, packaging simple (un binaire), pas de toolchain web nécessaire en v0.
+- **Tableaux blancs et éditeurs de diagrammes** : le mode immédiat d'egui est idéal pour dessiner librement bulles, points de connexion et câbles routables, gérer pan/zoom, hit-testing, drag&drop — notre cas d'usage principal.
+- **Un seul langage** : toute la logique d'UI reste en Rust.
+- **Écosystème 3D** : intégration directe de `wgpu` dans une fenêtre egui (`egui-wgpu`) pour les visualiseurs futurs.
+- **Linux first** : support X11 et Wayland correct, packaging simple (un binaire).
 - Maturité suffisante : projets de production notables (ex. Rerun) utilisent egui+wgpu.
 
 ### 3.2 Alternatives écartées
 
 | Option | Verdict | Raison |
 |---|---|---|
-| **Tauri + UI web (TS)** | Écartée en v0 | Excellente pour du desktop avec UI web, mais impose deux langages et un pont ; nous voulons du 100 % Rust et une UI très « canvas » |
-| **Iced** | Écartée | Très bon pour formulaires, moins mature pour des canevas libres custom et pour l'intégration 3D |
-| **GTK4-rs** | Écartée | Liée à l'écosystème GNOME, portabilité et rendu 3D moins directs |
-| **Slint** | Écartée | Orientée UI déclarative embarquée, moins adapté au canevas libre |
-| **Application web (WASM)** | Plus tard | Reste possible : egui compile en WASM ; l'UI desktop pourrait être réutilisée. Le cœur étant déjà découplé, la porte reste ouverte |
+| **Tauri + UI web (TS)** | Écartée en v0 | Deux langages et un pont ; nous voulons du 100 % Rust et une UI très « canvas » |
+| **Iced** | Écartée | Moins mature pour des canevas libres custom |
+| **GTK4-rs** | Écartée | Liée à GNOME, rendu 3D moins direct |
+| **Slint** | Écartée | Orientée UI déclarative embarquée |
 
-### 3.3 Rendu 3D
+### 3.3 Éditeurs de nœuds : construire plutôt qu'adopter
 
-- **wgpu** directement (pas de moteur de jeu type Bevy en v0) : nos visualiseurs 3D (schéma cinématique 3D, modèle 3D) sont des visualisations paramétriques, pas des scènes de jeu. Nous gardons la main sur caméra, grilles, axes et symboles de joints.
-- Bibliothèques d'aide utiles : `glam` (maths), `camera_controller` maison simple (orbit/zoom) ; triangulation des volumes dans `cao-geom`.
-- Le **noyau géométrique exact** (B-Rep complet type OpenCascade) est **différé** : la v0 n'a pas besoin d'opérations booléennes. Le choix est documenté au §6.2.
+Des crates d'éditeurs de graphes egui existent (`egui-snarl` — nœuds + fils, serde ; `egui_graph` ; `nodui` ; `egui_node_editor`). **Décision MOC : ne pas les adopter** et étendre notre composant tableau blanc :
 
-## 4. Journal d'actions, fusion, compaction
+- nos données font autorité (le journal rejoué) ; un crate impose sa structure de graphe et sa sérialisation — double source de vérité ;
+- il nous faut des interactions spécifiques (nœuds de câble, segments droit/courbé, tangence aux ports, héritage des points dans le tableau enfant) ;
+- l'existant archivé (pan/zoom, hit-testing, sélection, variantes) couvre déjà 80 % du besoin.
 
-- **Parseur maison** du format `action(entrées):(sorties);` : grammaire LL très simple, un lexer/parser écrit à la main dans `cao-journal`, sans générateur (pest/LALR) — le format doit rester trivialement analysable par des outils tiers, c'est une garantie de pérennité (NF-5).
-- **Rejeu** : le modèle est reconstruit en rejouant le journal ; le rejeu est déterministe (NF-6) et testé par round-trip (écrire → relire → rejouer → comparer).
-- **Fusion** : algorithme d'entrelacement par graphe de dépendances (une action dépend d'une autre si elle consomme une sortie de celle-ci). Conflits = actions concurrentes touchant le même objet avec des effets incompatibles.
-- **Compaction** : passe de réécriture du journal produisant un journal minimal + un « point de convergence » horodaté.
-- **IDs** : identifiants d'objets uniques générés côté client (UUID v7 — triables par temps, ce qui aide à ordonner le journal).
+Références d'inspiration (recherches) : Unreal Blueprints (pins typés, **reroute nodes** = nos nœuds de câble), Node-RED (discussion `node-red/designs#62` sur les jonctions de wires), LabVIEW.
 
-## 5. Synchronisation type git
+### 3.4 Rendu 3D
 
-**Décision v1 : git comme transport.**
+Différé (hors MOC). wgpu + `glam` quand la phase arrivera ; le noyau géométrique exact (B-Rep) reste une décision différée (§6.2).
 
-- Le dossier projet est un dépôt git ; le journal d'actions est un fichier texte dedans (les journaux en append-only se « merge » mal au niveau texte, donc git se contente de transporter, **jamais de fusionner** : les branches sont résolues par notre fusion sémantique).
-- Bibliothèque : **`git2-rs`** (libgit2) dans `cao-sync` : init, remote, commit, push, pull, sans dépendre du binaire git installé.
-- Pour éviter les conflits texte git sur le journal : une transaction = une ligne (ou un petit fichier) ; en cas de conflit texte, on accepte les deux versions et on laisse notre mergeur sémantique décider.
-- **Long terme** : protocole natif client/serveur (voir §6.3), le modèle mental « dépôt distant + push/pull » restant inchangé.
+## 4. Journal d'actions, fusion, compaction — inchangé
 
-## 6. Décisions différées (avec recommandation)
+- **Parseur maison** du format `action(entrées):(sorties);` dans `cao-journal` (NF-5 : analysable par des outils tiers).
+- **Rejeu** déterministe (NF-6), round-trip testé.
+- **Fusion** : entrelacement par préfixe commun, blocs, conflits.
+- **Compaction** : réécriture manuelle + point de convergence (empreinte FNV-1a).
+- **IDs** : UUID v7 (triables par temps).
+- Les briques MOC (points, câbles, code bash, paramètres libres) sont de nouvelles **actions/champs** du journal (spec-journal §7) : fusion et compaction gratuites.
 
-1. **Serveur de collaboration** : quand le besoin arrivera — un binaire `cao-server` (framework HTTP recommandé : `axum`) exposant le cœur via API REST/WebSocket. Le cœur étant déjà découplé, rien à refaire.
-2. **Noyau géométrique** pour le vrai modelage 3D : recommandation **`opencascade-sys`/`opencascade` (bindings Rust d'OpenCascade)** si la licence (LGPL) convient ; alternative à suivre : **Fornjot** (noyau Rust natif, encore jeune). Décision en phase « manipulation 3D » de la roadmap.
-3. **Simulation** : intégration de solveurs externes via exécution pilotée (`std::process`) puis import des résultats ; format d'échange (CSV/JSON/HDF5) à choisir au moment de la phase concernée.
-4. **Licence du projet** : décision v0.1 — projet privé sans licence tant qu'il n'est pas publié. Pour la publication future, recommandation : **GPL-3.0** pour garantir que le projet et ses dérivés restent open source, ou **Apache-2.0** si l'adoption industrielle est prioritaire.
+## 5. Synchronisation type git (S2, inchangée dans son principe)
 
-## 7. Outillage de développement
+git comme transport (`git2-rs` dans `cao-sync`) ; la fusion sémantique reste faite par notre cœur, jamais par git. Long terme : protocole natif optionnel.
+
+## 6. Exécution des programmes en conteneur (MOC, M5) — NOUVEAU
+
+### 6.1 Modèle
+
+Le Run assemble les codes bash des bulles dans un **fichier programme**, l'exécute dans un **conteneur Docker**, et récupère les **sorties**. Recherches menées (voir roadmap « Suivi ») : ce modèle s'inspire de Jupyter (sorties numérotées liées à la cellule émettrice) et des moteurs de workflow (artefacts d'exécution).
+
+### 6.2 Pilotage Docker
+
+| Option | Verdict |
+|---|---|
+| **CLI `docker` via `std::process::Command`** | **Décision MOC** : simple, synchrone, aucun runtime async requis ; `docker run --rm -v … -e …` + `docker cp` |
+| `bollard` (API Docker en Rust, async, Docker **et Podman**) | Recommandé ensuite : contrôles fins (logs en flux, arrêt, santé) ; impose un runtime tokio dans `cao-exec` |
+
+### 6.3 Runner et scripts auto-modifiants
+
+- Le conteneur exécute un **runner** bash (entrypoint de l'image MOC) qui **lit le programme ligne par ligne en ré-ouvrant le fichier à chaque ligne** (curseur d'octets). Motif : bash bufferise ses lectures de script de façon non fiable (Unix.SE/SO : comportement dépendant de la version) ; la religne-à-ligne du runner rend les **scripts auto-modifiants** bien définis (une ligne modifie le fichier → les lignes suivantes sont relues modifiées).
+- **Variables d'environnement** exposées au conteneur (bouton d'affichage dans l'UI) :
+  - `CAO_PROGRAMME` : chemin du fichier programme dans le conteneur ;
+  - `CAO_SORTIES` : chemin du fichier `sorties.out` à écrire ;
+  - `CAO_PROJET` : nom du projet (journalisation).
+- Image MOC : base `debian:stable-slim` (bash + coreutils) ; le runner est livré **dans l'image** (Dockerfile versionné dans le dépôt, `app/cao-desktop/docker/` ou `crates/cao-exec/docker/`).
+
+### 6.4 Sorties
+
+- `sorties.out` : lignes `id_bulle|numéro|texte` (sorties numérotées, liées à la bulle émettrice — modèle Jupyter). Format exact à figer en M5.
+- L'application relit le fichier après exécution et affiche chaque sortie **sous la bulle** émettrice ; les erreurs d'exécution sont signalées de la même façon.
+
+## 7. Bibliothèque applicative (MOC, M4) — NOUVEAU
+
+- **Stockage** : dossier applicatif `~/.cao/bibliotheque/` (niveau application, hors projets). Recommandation de format : **JSON** (un fichier par bulle enregistrée) — lisible, diffable, serde en Rust ; un manifeste (index + dépendances) par bulle.
+- **Modèle « fonctions »** (décision CDC §4.5) : une bulle enregistrée = une fonction (nom, paramètres, retours, corps = assemblage d'appels aux autres fonctions de bibliothèque + actions de base). Modèle validé par l'existant : Node-RED (palette npm, `package.json` par projet, dépendances transitives).
+- **Import projet** : le projet référence les fonctions de bibliothèque utilisées (fermeture transitive) ; l'insertion **génère les actions** dans le journal du projet (la bibliothèque n'entre jamais dans le journal — spec-journal §7 note).
+
+## 8. Décisions différées (avec recommandation)
+
+1. **Serveur de collaboration** : `cao-server` (axum) quand le besoin arrivera.
+2. **Noyau géométrique** (3D) : `opencascade` bindings si LGPL convient, ou Fornjot. Décision en phase 3D.
+3. **Simulation** : exécution pilotée + import de résultats ; format d'échange à choisir.
+4. **Licence** : privé sans licence tant que non publié ; recommandation GPL-3.0 (protection) ou Apache-2.0 (adoption).
+5. **Sorties en flux** (temps réel pendant le Run) vs lecture différée : décision en M5 (le CLI donne déjà `docker logs` en attaché).
+
+## 9. Outillage de développement
 
 | Besoin | Outil |
 |---|---|
 | Build, tests | `cargo` (workspace), `cargo test` |
-| Qualité | `rustfmt`, `clippy` (CI bloquante), `cargo-deny` (audit licences/vulnérabilités) |
+| Qualité | `rustfmt`, `clippy` (CI bloquante), `cargo-deny` |
 | CI | GitHub Actions : build + tests + clippy + fmt sur Linux |
 | Documentation | `cargo doc` + les documents de `docs/` |
 | Journal | Tests snapshot du format (fichiers d'exemple rejoués et comparés) |
-| Versionnage | SemVer pour les crates ; le format du journal porte son propre numéro de version |
+| Conteneur | Dockerfile de l'image MOC versionné dans le dépôt, testé en CI (facultatif si runner indisponible) |
 
-## 8. Récapitulatif
+## 10. Récapitulatif
 
 | Domaine | Choix |
 |---|---|
 | Langage | Rust (édition 2021) |
-| UI desktop | egui (eframe) |
-| Rendu 3D | wgpu (+ glam) |
-| Maths | `glam` |
-| Journal | parseur maison, texte UTF-8 |
-| IDs | UUID v7 |
-| Sync | git2-rs (transport), fusion sémantique maison |
+| UI desktop | egui (eframe), un projet unique sans modes |
+| Éditeur de nœuds | composant tableau blanc maison (pas de crate graphe) |
+| Rendu 3D | différé (wgpu + glam) |
+| Journal | parseur maison, texte UTF-8, UUID v7 |
+| Fusion/compaction | maison (déjà implémentées) |
+| Exécution (M5) | Docker via CLI ; runner bash dans l'image ; env `CAO_*` ; `sorties.out` |
+| Bibliothèque (M4) | JSON + serde, `~/.cao/bibliotheque/`, dépendances transitives |
+| Sync (S2) | git2-rs (transport), fusion sémantique maison |
 | Serveur (futur) | axum |
 | CI | GitHub Actions |

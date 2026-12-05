@@ -1,131 +1,69 @@
-# Cahier des charges — Logiciel de CAO fonctionnelle
+# Cahier des charges — Logiciel de conception fonctionnelle
 
-> Statut : v0.1 (document vivant, à préciser au fil du développement)
-> Périmètre initial : mode **Modélisation 3D**. Les autres modes (programmation, etc.) sont hors périmètre pour l'instant mais doivent rester possibles grâce au socle commun.
+> Statut : v1.0 (réécriture MOC — « maquette opérationnelle de concept »).
+> Pivot de périmètre : plus de modes séparés. **Un seul projet** regroupe tous les domaines (programmation, électronique, mécanique...). L'application egui précédente (page des modes, éditeur électronique) est archivée sur la branche `archive/appli-modes-pre-moc`.
 
 ## 1. Présentation
 
 ### 1.1 Vision
 
-Le projet vise un logiciel de CAO **open source** fondé sur un paradigme de **conception fonctionnelle** : on ne commence pas par la géométrie, mais par la décomposition descendante de ce que le produit doit *faire* (analyse fonctionnelle), puis on descend progressivement vers la réalisation physique (schémas cinématiques, puis modèle 3D).
+Le projet vise un logiciel **open source** fondé sur un paradigme de **conception fonctionnelle** : on ne commence pas par la géométrie ou le code, mais par la décomposition descendante de ce que le système doit *faire* (analyse fonctionnelle A0), puis chaque bulle descend progressivement vers sa réalisation — qui peut être **du code**, un montage électronique, un mécanisme...
 
 Deux principes différencient le logiciel :
 
-1. **L'historique est un citoyen de première classe.** Le fichier de projet *est* l'historique : il enregistre toutes les actions de tous les utilisateurs, sous forme de texte lisible. La collaboration (fusion des modifications) et la compression de l'historique sont des opérations natives, pas des surcouches.
-2. **Tout est un tableau blanc navigable.** Chaque élément (fonction, joint, objet...) peut contenir un niveau de détail inférieur dans lequel on « entre » en cliquant.
+1. **L'historique est un citoyen de première classe.** Le fichier de projet *est* l'historique : il enregistre toutes les actions de tous les utilisateurs, sous forme de texte lisible. La collaboration (fusion des modifications) et la compression de l'historique sont des opérations natives.
+2. **Tout est un tableau blanc navigable.** Chaque bulle peut contenir un niveau de détail inférieur dans lequel on « entre » en double-cliquant.
 
-### 1.2 Objectifs
+### 1.2 Objectifs (MOC)
 
-- Fournir un outil complet d'analyse fonctionnelle descendante (diagrammes A-0/A0), de conception cinématique et de modélisation 3D.
-- Permettre le travail multi-utilisateurs asynchrone sur un même projet, sur le modèle « dépôt distant + push/pull » de git.
-- Garantir la pérennité des fichiers : format texte, documentation publique, pas de dépendance à un format binaire opaque.
-- Constituer un socle commun (historique, visualisation, intégration de données) sur lequel greffer d'autres modes plus tard.
+- Un **éditeur de diagrammes A0** complet : bulles, paramètres, points de connexion typés, câbles routables.
+- Une **bibliothèque de bulles** au niveau de l'application, réutilisable entre projets, avec système de dépendances.
+- Un bouton **Run** : exécution des **codes bash** enregistrés dans les bulles, dans un conteneur Docker, avec récupération et affichage des sorties.
+- Pérennité des fichiers : format texte documenté, rejeu déterministe.
 
-### 1.3 Non-objectifs (v0)
+### 1.3 Non-objectifs (MOC)
 
-- La modification directe d'objets 3D (booleans, calepinage, etc.) est explicitement **différée** : on commence par l'analyse fonctionnelle, les schémas cinématiques et la visualisation 3D.
-- Le travail collaboratif *temps réel* (crayons partagés type Google Docs) n'est pas visé : la collaboration est asynchrone, type git.
-- La simulation est citée comme intégration long terme, pas comme livrable initial.
+- Pas d'éditeur de schéma cinématique ni de schéma électronique dédié : **trop tôt**. Les bulles A0 restent l'unique brique visuelle ; les domaines spécialisés reviendront par la suite, sur ce socle.
+- Pas de visualiseur 3D ni de manipulation directe d'objets 3D (perspectives, pas des livrables MOC).
+- Pas de collaboration temps réel : la collaboration reste asynchrone, type git (fusion sémantique du journal — déjà implémentée dans le cœur).
+- Pas de mode séparé : l'application ouvre directement sur le choix du projet.
 
 ## 2. Architecture fonctionnelle générale
 
 ### 2.1 Écran de départ
 
-Au lancement, l'application affiche une **page d'accueil de sélection de mode**. Chaque mode (aujourd'hui : Modélisation 3D ; demain : programmation, etc.) est un module de même nature branché sur le socle.
+Au lancement : **sélection ou création du projet** (pas de page de modes). Le projet contient tout : analyse A0, code, et à terme tout autre domaine.
 
-### 2.2 Socle commun à tous les modes
+### 2.2 Socle
 
-Tout mode est bâti sur la même base :
+| Brique | Rôle | État |
+|---|---|---|
+| **Historique collaboratif** | Journal d'actions intégré au fichier, fusion, compaction (§3) | Implémenté et testé (`cao-journal`, `cao-history`) |
+| **Tableau blanc** | Canevas pan/zoom, bulles, navigation par niveaux | À reconstruire sur la base de l'existant archivé |
+| **Points de connexion + câbles** | Interconnexions typées entre bulles (§4.2, §4.3) | À construire |
+| **Bibliothèque applicative** | Volet de bulles réutilisables, fonctions, dépendances (§4.5) | À construire |
+| **Exécution** | Run des codes bash en conteneur Docker, sorties (§4.6) | À construire |
+| **Import de données externes** | Intégration de fichiers venant d'autres outils | Différé (hors MOC) |
 
-| Brique | Rôle |
-|---|---|
-| **Système d'historique collaboratif** | Journal d'actions intégré au fichier, fusion multi-utilisateurs, compaction manuelle (voir §3) |
-| **Modules de visualisation** | Visualiseurs spécialisés par mode (voir §4) |
-| **Import de données externes** | Intégration de fichiers venant d'autres outils |
-| **Intégration « interne »** | Utilisation des résultats d'un autre programme dirigé par l'application (ex. résultats de simulation), alimentant le projet |
+Séparation stricte **cœur / UI** maintenue : le cœur (modèle, journal, fusion, compaction — Rust, sans dépendance UI) reste testable sans affichage.
 
-L'architecture technique doit séparer strictement **le cœur** (modèle de données, historique, fusion, import — en Rust, sans aucune dépendance UI) et **l'interface** (voir `choix-technologiques.md`). Le cœur doit pouvoir tourner un jour sur un serveur avec une UI distante.
+## 3. Système d'historique collaboratif — INCHANGÉ
 
-## 3. Système d'historique collaboratif
+> Le cœur existant est conservé tel quel : format `fmlog`, rejeu déterministe, transactions, fusion sémantique par blocs, compaction avec marque de convergence. Voir `spec-journal.md` pour le détail. Le §3 des versions précédentes reste de référence ; cette section en est le résumé.
 
-### 3.1 Principe
+- Le fichier de projet contient l'**historique intégral** des actions, en **texte lisible** (`auteur@estampille[#transaction] action(entrées):(sorties);`).
+- Le modèle est reconstruit par **rejeu** du journal (déterminisme testé).
+- **Fusion** : entrelacement par préfixe commun, blocs déplaçables et retirable avec revalidation par rejeu, conflits décrits et résolus manuellement.
+- **Compaction** : manuelle, supprime actions annulées et objets supprimés, produit une marque de convergence.
+- **Synchronisation** : transport git, fusion sémantique faite par l'application (à brancher en phase dédiée).
 
-- Le fichier de projet **contient l'historique intégral** des modifications, par tous les utilisateurs.
-- Le fichier est en **texte lisible**. L'espace disque n'est pas un critère ; la lisibilité et l'auditabilité priment.
-- Le modèle de conception est reconstruit en **rejouant** le journal des actions (rejeu déterministe).
+Les nouvelles fonctionnalités MOC (points de connexion, câbles, paramètres libres, code bash) s'expriment **comme des actions et des champs du journal** : elles héritent gratuitement de la fusion et de la compaction.
 
-### 3.2 Format du journal d'actions
+## 4. Fonctionnel MOC
 
-Chaque action élémentaire est une entrée de la forme :
+### 4.1 Bulles A0 (base inchangée, enrichie)
 
-```
-action(entrée1)(entrée2)(entrée...):(sortie1)(sortie2)(sortie...);
-```
-
-Exemple :
-
-```
-creerObjet(refObjetLeContenant):(refObjetCréé);
-```
-
-Sémantique : une action consomme des **entrées** (références vers des objets existants, valeurs littérales) et produit des **sorties** (en général des références vers les objets créés ou modifiés). Les références d'objets sont des identifiants uniques, jamais réutilisés.
-
-Proposition d'en-tête et de métadonnées (v0, à affiner) :
-
-```
-fmlog v1
-# Format : [auteur] [estampille] action(entrées):(sorties);
-alice@2025-06-01T10:00:00Z creerObjet(racine):(bulle-1);
-alice@2025-06-01T10:02:11Z creerObjet(bulle-1):(objet-2);
-bob@2025-06-01T11:15:47Z renommer(objet-2)("Vérin primaire"):();
-```
-
-Règles :
-
-- Une entrée du journal par ligne, terminée par `;`.
-- L'encodage est UTF-8. Les valeurs littérales sont entre guillemets doubles (`"..."`), avec échappement des guillemets.
-- Les actions qui vont *par paquet* (une manipulation utilisateur peut générer plusieurs actions) peuvent être regroupées en une **transaction** avec identifiant, pour servir d'unité lors des fusions.
-
-Le catalogue précis des actions (créer, renommer, déplacer, relier, définir une variante, etc.) sera spécifié dans `docs/spec-journal.md` (à écrire en phase 0 du projet, voir roadmap).
-
-### 3.3 Fusion multi-utilisateurs (merge)
-
-Scénario : Alice et Bob partent du même état, modifient chacun de leur côté, puis synchronisent.
-
-- Le **merge est une opération de premier niveau**, exécutée par l'application après un pull.
-- Fusionner = **entrelacer les deux journaux** en respectant les dépendances entre actions (une action qui consomme une référence produite par une autre doit venir après elle), pas simplement concaténer.
-- Après fusion, l'utilisateur doit pouvoir **placer les blocs de modification à différents endroits** du journal (réordonnancement manuel), le système revalidant le rejeu à chaque déplacement.
-- **Conflit** : deux actions incompatibles touchant le même objet (ex. deux renommages différents). L'application signale le conflit et propose de choisir/résoudre manuellement.
-- Le but est un comportement « à la git » : merge fréquent, résolution locale assistée.
-
-### 3.4 Compaction (« compression »)
-
-- Déclenchée **manuellement** par l'utilisateur via un bouton, quand les collaborateurs ont arrêté de modifier (en pratique : quand tout le monde a poussé).
-- La compaction **réécrit le journal** en supprimant :
-  - les actions qui s'annulent ou s'écrasent (création puis suppression d'un objet, modifications écrasées) ;
-  - les objets supprimés.
-- La compaction produit un **point de convergence** (« racine ») : les fusions suivantes se font par rapport au journal compacté. Le projet doit refuser ou avertir si une fusion arrive avec un historique antérieur à la compaction.
-- La compaction n'est **jamais automatique** : l'utilisateur décide.
-
-### 3.5 Synchronisation type git
-
-- Un projet est synchronisable avec un **dépôt distant** ; on y **envoie et récupère les modifications** (push/pull), sur le modèle de git.
-- v1 : utiliser git comme transport (le dossier projet est un dépôt git ; le journal est versionné dedans) ; le merge sémantique des actions est fait par notre application, pas par git.
-- Long terme : protocole natif optionnel, mais le modèle mental reste « dépôt distant + push/pull + merge ».
-
-## 4. Mode « Modélisation 3D » (périmètre initial)
-
-Démarche générale : **du haut scope vers le bas** (comme les diagrammes A0). Trois visualiseurs sont nécessaires :
-
-1. **Diagramme A0** (analyse fonctionnelle descendante) ;
-2. **Diagramme cinématique en 3D** ;
-3. **Modèle 3D**.
-
-### 4.1 Diagramme A0
-
-L'utilisateur dispose d'un **tableau blanc** (canevas libre, pan/zoom). Il y crée des **objets**, représentés par des bulles rectangulaires.
-
-Structure d'une bulle :
+L'utilisateur travaille sur un **tableau blanc** (pan/zoom). Les éléments sont des **bulles rectangulaires** :
 
 ```
 ┌────────────────────────────────────┐
@@ -136,119 +74,105 @@ Structure d'une bulle :
 ├────────────────────────────────────┤
 │         ACTION RÉALISÉE             │  ← au centre : ce que fait l'objet
 ├────────────────────────────────────┤
-│ Élément réalisateur : [+ Ajouter]   │  ← en bas : ce qui réalise la fonction
-│ Entrées ●●●           Sorties ●●●   │  ← flèches gauche / droite
+│ code bash début / code bash fin    │  ← édités dans l'inspecteur
+│ ● E1  ● E2            ● S1  ● S2   │  ← points de connexion (§4.2)
 └────────────────────────────────────┘
 ```
 
-Champs de la bulle :
+- **Paramètres de base** (toutes les bulles) : action, contrainte d'alimentation en énergie, de configuration, de réglage, d'exploitation.
+- **Paramètres libres** : l'utilisateur peut **ajouter** des paramètres (nom/valeur) à une bulle.
+- **Code bash début** et **code bash fin** : deux blocs de texte bash par bulle, exécutés par le Run (§4.6).
+- **Bouton « Ajouter une bulle »** : pose une bulle de base (paramètres A0). Les bulles de bibliothèque (§4.5) s'ajoutent par le volet.
+- **Toutes les bulles dérivent** de la bulle A0 de base (directement, ou via des bulles de bibliothèque dérivées elles-mêmes de la base).
 
-- **Contraintes** (écrites au-dessus de l'action) :
-  - contrainte d'alimentation en énergie ;
-  - contrainte de configuration ;
-  - contrainte de réglage ;
-  - contrainte d'exploitation.
-- **Action** (à l'intérieur) : la fonction que l'objet réalise.
-- **Élément qui réalise la fonction** (en bas) : peut être un autre objet — pas forcément du diagramme A0 : un objet de CAO, un objet représentant un humain, etc.
-- **Entrées** (à gauche) et **sorties** (à droite) : plusieurs flèches possibles. Des flèches de **même type** peuvent être reliées entre bulles.
+Interactions (inchangées, validées) : clic = sélectionner (édition dans l'inspecteur) ; double-clic = entrer (nouveau tableau blanc enfant) ; double-clic sur le fond = créer ; clic + glisser = déplacer ; fil d'Ariane pour remonter ; variantes (‹ › compteur) conservées.
 
-Interactions (règles d'ergonomie à respecter strictement) :
+### 4.2 Points de connexion (ports)
 
-| Geste | Effet |
-|---|---|
-| Clic sur un élément | **Sélectionner** : l'élément s'affiche dans l'inspecteur, où ses champs se modifient |
-| Clic sur le bouton « élément réalisateur » d'une bulle | **Entrer dans l'élément réalisateur** |
-| Double-clic sur un élément | **Entrer dedans** : ouvre un nouveau tableau blanc au niveau inférieur |
-| Double-clic sur le fond | **Créer** un élément à cet endroit |
-| Clic + glisser un élément | **Déplacer** l'élément |
-| Clic + glisser le fond / molette | Déplacer la vue (pan) / zoomer |
+Les bulles ne se connectent plus par un outil « connecter » global : la connexion passe par des **points de connexion** appartenant aux bulles.
 
-> Décision ergonomique (v0.2) : la sélection par simple clic et l'entrée par double-clic remplacent la proposition initiale « Maj+clic = édition, Maj+clic maintenu = déplacement », jugée moins naturelle à l'usage.
+- Un point a un **sens** : entrée ou sortie.
+- Un point a un **type** libre défini par l'utilisateur : `tension`, `integer`, `energieMeca`, ... (texte arbitraire, affiché comme étiquette).
+- Affichage : les **entrées à gauche** de la bulle, les **sorties à droite**.
+- **Héritage dans le tableau enfant** : quand on entre dans une bulle, ses points de connexion apparaissent **sur le tableau blanc enfant** (petits connecteurs sur les bords) ; les sous-bulles s'y connectent. Un point d'entrée de la bulle parente se connecte **depuis** les sorties des sous-bulles ; un point de sortie **vers** les entrées des sous-bulles.
 
-Navigation entre niveaux : entrer dans un objet affiche son contenu propre (autre tableau blanc) ; l'utilisateur doit pouvoir revenir au niveau supérieur.
+### 4.3 Câbles routables (traits à nœuds)
 
-### 4.2 Champ « élément qui réalise la fonction »
+La connexion se dessine avec un **outil de tracé** :
 
-Dans ce champ, un bouton **`+`** permet de créer un nouvel élément, de plusieurs types possibles. Le premier type implémenté : le **schéma cinématique**.
+1. Cliquer un point de connexion **sortie**, puis un point **entrée** (du même type — sinon refusé).
+2. Le câble peut passer par des **nœuds intermédiaires** en nombre libre, posés pendant le tracé : on fait passer le trait là où on veut.
+3. Entre deux nœuds consécutifs, le segment est soit **droit**, soit **courbé**.
+4. Un **outil « type de segment »** permet, en sélectionnant un segment, de basculer droit ↔ courbé.
+5. **Courbé** = spline dont les extrémités sont **tangentes au segment adjacent** au nœud partagé (continuité de tangente de part et d'autre du nœud).
+6. Un nœud qui est un **point de connexion** est traité comme un segment **horizontal** (la tangence part à l'horizontale).
 
-> Décision (v0.3) : l'élément réalisateur **vit à l'intérieur de la bulle** mais n'en fait pas partie de la décomposition — il est masqué du tableau intérieur et présenté comme un **bouton en bas de la bulle** ; un clic sur ce bouton entre dans l'élément. À ce stade, le type proposé par `+` est l'« objet de CAO » abstrait.
+### 4.4 Variantes (transverse, conservées)
 
-### 4.3 Schéma cinématique
+Deux flèches de navigation ‹ ›, un titre, un compteur « 1/8 » — par niveau de décomposition. Socle existant conservé.
 
-Un schéma cinématique se compose de **joints** (liaisons) que l'on relie entre eux.
+### 4.5 Bibliothèque de bulles (niveau application)
 
-- **Cliquer sur un joint** : on **entre dedans** (même principe que l'A0). Exemple : un appui plan peut être réalisé par 3 appuis ponctuels.
-- Si on entre dans un joint dont le contenu est **vide**, l'application propose un choix :
-  1. créer un **sous-schéma cinématique** ;
-  2. créer une **représentation 3D de l'objet** qui réalise ce joint.
-- Dans un schéma cinématique de niveau inférieur :
-  - des **traits** représentent les pièces à interfacer ;
-  - on crée des **points entre ces traits** pour réaliser la liaison ;
-  - le schéma cinématique a une **notion de distance** (échelle métrique).
+Une **bibliothèque** de bulles, accessible par un **volet** latéral, **au niveau de l'application** (pas du projet) : un même type de bulle est réutilisable dans différents projets.
 
-### 4.4 Variantes (fonctionnalité transverse)
+- **Enregistrement** : une bulle peut être enregistrée dans la bibliothèque. On enregistre : les paramètres de base, les nouveaux paramètres, le code bash début et de fin, et **les bulles contenues** (toute la sous-structure).
+- **Représentation en fonctions** : une bulle de bibliothèque devient une **fonction** du fichier projet :
+  - le fichier bibliothèque contient : le nom de la fonction, ses paramètres, ce qu'elle retourne, puis **l'assemblage des fonctions nécessaires** pour créer la bulle ;
+  - si cette fonction apparaît dans le fichier du projet, l'application va chercher dans la bibliothèque pour effectuer ces fonctions.
+- **Dépendances** : le projet **importe** les composants de bibliothèque qu'il utilise. Si une bulle de bibliothèque utilise elle-même d'autres bulles de bibliothèque, les **dépendances transitives** sont importées aussi (fermeture transitive, modèle « package.json / npm » éprouvé par Node-RED).
+- **Insertion** : depuis le volet, insérer une bulle de bibliothèque instancie sa structure (sous-bulles, ports, codes, paramètres) dans le projet.
 
-Un même besoin (réaliser un joint, décomposer une fonction...) peut admettre **plusieurs solutions**. Chaque éditeur concerné (schéma cinématique, A0, et à terme les autres) offre :
+### 4.6 Exécution des programmes (Run)
 
-- deux **flèches de navigation** (une à gauche, une à droite) pour parcourir et **créer des variantes** ;
-- un champ **titre** par variante ;
-- un **compteur** du type « Schéma 1/8 ».
-
-Cette fonctionnalité doit être conçue une seule fois dans le socle et réutilisée par tous les visualiseurs.
-
-### 4.5 Visualiseur 3D
-
-- Le diagramme cinématique doit pouvoir être visualisé **en 3D**.
-- Les joints peuvent être réalisés par une **représentation 3D** (créée depuis un joint vide, §4.3).
-- La manipulation directe d'objets 3D (édition géométrique) est hors périmètre v0 : elle fera l'objet d'un complément de cahier des charges.
-
-### 4.6 Mode « Électronique »
-
-Le mode Électronique partage le début avec les autres modes : l'**analyse fonctionnelle A0** (§4.1, mêmes bulles et interactions). À la place du schéma cinématique, l'élément réalisateur d'une bulle peut être un **schéma électronique**.
-
-- **Barre de sélection de composant** : les types de composants du projet sont proposés dans une liste (barre d'outils du schéma) ; si le composant n'existe pas, on le **crée** (panneau « Composants » : nom, nombre d'entrées, nombre de sorties, fiche technique facultative).
-- **Composants à broches** : chaque type a des **entrées et sorties particulières** (broches `E1…En` à gauche, `S1…Sm` à droite avant rotation).
-- **Rotation** : un composant posé peut être **tourné** par quarts de tour (bouton ou touche R) ; le **texte reste horizontal**, seules les **broches tournent** autour du composant.
-- **Fiche technique** : à la création d'un type de composant, on peut **lier un PDF** (le fichier est référencé, pas dupliqué) ; quand un composant est sélectionné, la fiche est **visualisée sur le côté** (inspecteur).
-- Question ouverte : le rendu du PDF **dans** l'application attend une bibliothèque de rendu PDF (ex. pdfium, bibliothèque native) ; v0 l'ouvre via la visionneuse système.
-
-Conception (décision v0.5) : tout est historisé par les actions existantes — un **type** de composant est un conteneur (champ `nature` = `typeComposant`, masqué des plateaux) ; une **instance** est un conteneur typé (champs `typeComposant`, `rotation`) ; les broches sont des champs `broche.E*` / `broche.S*`. Voir `spec-journal.md` §6.1.
+- Un bouton **Run** exécute les codes enregistrés dans les bulles **de la bulle visionnée** (les enfants du plateau courant), dans l'ordre.
+- **Flux d'exécution** :
+  1. l'application écrit les programmes (code début et code fin de chaque bulle enfant, dans l'ordre du plateau) dans un **fichier texte** ;
+  2. elle crée un **conteneur Docker** et y place le fichier ;
+  3. un **runner** (script bash livré dans l'image du conteneur) **lit le programme ligne par ligne** et l'exécute ;
+  4. avant lancement, l'application expose en **variables d'environnement Docker** les chemins utiles (fichier programme, fichier sorties) — le runner s'en sert ;
+  5. les **sorties** sont écrites par les programmes dans un fichier **`sorties.out`** : sorties **numérotées / avec un identifiant de l'objet lié** (la bulle émettrice) ;
+  6. l'application relit `sorties.out` et **affiche la sortie sous la bulle** concernée.
+- **Scripts auto-modifiants** : certaines lignes peuvent modifier le fichier programme lui-même. Bash bufferise ses lectures de façon non fiable (comportement dépendant de la version — recherches Unix.SE/SO) ; le runner contourne cela en relisant le fichier à chaque ligne (curseur de position), sans dépendre du buffer de bash.
+- **Variables d'environnement** : un bouton, à côté de l'éditeur de code, affiche leurs **noms** quand on clique dessus.
+- Références étudiées : Jupyter (sorties numérotées liées à la cellule — même modèle que `sorties.out`), Node-RED (exécution de fonctions dans un runtime), moteurs de workflow (fichiers d'artefacts/outputs). Détail dans `choix-technologiques.md` §7.
 
 ## 5. Import et intégration de données
 
-- **Import externe** : capacité à intégrer des fichiers produits par d'autres outils (formats à préciser plus tard : maillages, images, tableaux...).
-- **Intégration interne** : l'application peut **diriger un autre programme** (ex. un solveur de simulation) et **utiliser ses résultats** dans le projet (ex. afficher les résultats dans un visualiseur).
-
-Détail différé à un complément de cahier des charges ; exiger dès maintenant que le socle prévoie les points d'extension correspondants.
+Différé (hors MOC) : import externe de fichiers, intégration de résultats de simulation. Le socle (journal, champs) prévoit déjà les points d'extension.
 
 ## 6. Exigences non fonctionnelles
 
 | # | Exigence |
 |---|---|
-| NF-1 | Vocation **open source** ; décision v0.1 : le projet reste **privé, sans licence**, pendant le développement — licence à choisir avant toute publication |
-| NF-2 | Cible desktop prioritaire : **Linux** (Wayland/X11) ; l'architecture doit permettre ensuite un backend sur serveur avec UI distante |
-| NF-3 | **Séparation stricte cœur / UI** : tout le cœur (modèle, historique, fusion, compaction, import) est testable sans UI et sans affichage |
-| NF-4 | **Extensibilité des modes** : ajouter un mode ne doit pas modifier le socle |
-| NF-5 | Format de fichier **documenté publiquement** et stable entre versions (numéro de version dans l'en-tête du journal) |
-| NF-6 | Rejeu déterministe : un même journal produit toujours le même modèle (testé automatiquement) |
-| NF-7 | Performances cibles v0 : un journal de 100 000 actions se rejoue en moins d'une seconde sur machine de bureau |
-| NF-8 | Internationalisation : l'interface doit pouvoir être traduite (v0 : français, structure prête pour l'anglais) |
+| NF-1 | Vocation **open source** ; le projet reste **privé, sans licence** pendant le développement — licence à choisir avant publication |
+| NF-2 | Cible desktop prioritaire : **Linux** (Wayland/X11) ; architecture prête pour un backend serveur |
+| NF-3 | **Séparation stricte cœur / UI** : le cœur est testable sans UI ni affichage |
+| NF-4 | **Un seul projet, pas de modes** : les domaines cohabitent dans le projet ; l'ajout d'un domaine ne doit pas modifier le socle |
+| NF-5 | Format de fichier **documenté** et versionné (en-tête `fmlog`) |
+| NF-6 | Rejeu déterministe (testé automatiquement) |
+| NF-7 | 100 000 actions rejouées en moins d'une seconde |
+| NF-8 | Interface traduisible (v0 : français) |
+| NF-9 | **Docker requis côté poste** pour le Run (prévenir proprement s'il est absent) |
 
 ## 7. Glossaire
 
-- **A0 / A-0** : diagramme d'analyse fonctionnelle descendante (méthode SADT/APTE) : bulles-fonctions, flèches-entrées/sorties, décomposition de bulle en sous-diagramme.
-- **Journal** : le fichier texte d'actions constituant l'historique du projet.
-- **Action** : opération élémentaire `action(entrées):(sorties);`.
-- **Transaction** : groupe d'actions issues d'une même manipulation utilisateur.
-- **Compaction** : réécriture manuelle du journal supprimant les actions annulées et objets supprimés.
-- **Variante** : solution alternative attachée à un même élément, navigable par flèches avec compteur.
-- **Joint / liaison** : élément d'un schéma cinématique (ex. appui plan, pivot, glissière...).
-- **Tableau blanc** : canevas libre dans lequel l'utilisateur crée et manipule des éléments.
+- **A0 / A-0** : analyse fonctionnelle descendante (SADT/APTE) : bulles-fonctions, points de connexion entrées/sorties, décomposition en sous-diagrammes.
+- **Bulle** : élément du diagramme A0 ; peut contenir des sous-bulles, des paramètres, du code bash.
+- **Point de connexion (port)** : entrée ou sortie typée d'une bulle.
+- **Câble** : liaison dessinée entre deux points de connexion, passant par des nœuds intermédiaires ; segments droits ou courbes (spline tangente).
+- **Nœud** : point intermédiaire d'un câble (ou extrémité = point de connexion).
+- **Bibliothèque** : ensemble de bulles enregistrées au niveau application, représentées en fonctions avec dépendances.
+- **Journal** : fichier texte d'actions, historique du projet (`fmlog`).
+- **Action** : `action(entrées):(sorties);` — transaction : groupe d'actions d'une même manipulation.
+- **Compaction** : réécriture manuelle du journal (actions annulées, objets supprimés).
+- **Variante** : solution alternative navigable d'un même élément.
+- **MOC** : maquette opérationnelle de concept — itération actuelle.
 
 ## 8. Questions ouvertes
 
-1. **Licence open source** : décision prise — le projet reste privé sans licence tant qu'il n'est pas publié ; GPL-3.0 (protection) vs MIT/Apache-2.0 (adoption) restent à trancher avant la première version publique.
-2. **Nom du projet** : « logiciel-CAO » est un nom de dépôt, pas un nom de produit.
-3. Catalogue exact des **actions du journal** (à figer dans `docs/spec-journal.md` en phase 0).
-4. **Bibliothèques de joints standards** (pivot, glissière, appui plan, ponctuelle, rotule, encastrement...) : catalogue à figer pour le schéma cinématique.
-5. Formats d'**import externe** prioritaires.
+1. **Licence** : privé sans licence tant que non publié (GPL-3.0 vs MIT/Apache-2.0 avant publication).
+2. **Nom du projet** : « logiciel-CAO » est un nom de dépôt.
+3. Actions v2 du journal : points de connexion, câbles, nœuds, segments (à figer dans `spec-journal.md` §7 avant implémentation).
+4. **Format du fichier bibliothèque** : JSON ? YAML ? (recherche §choix-technologiques).
+5. **Image Docker de base** : quelle image pour le MOC (bash minimal) ; où vit le runner (entrypoint de l'image vs volume).
+6. Récupération des **sorties temps réel** (flux) vs lecture en fin d'exécution.
