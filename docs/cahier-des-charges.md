@@ -133,19 +133,20 @@ Une **bibliothèque** de bulles, accessible par un **volet** latéral, **au nive
 - Un bouton **Run** exécute les codes enregistrés dans les bulles **de la bulle visionnée** (les enfants du plateau courant), dans l'ordre.
 - **Flux d'exécution** :
   1. l'application écrit les programmes (code début et code fin de chaque bulle enfant, dans l'ordre du plateau) dans un **fichier texte** — chaque bulle est marquée par une borne `#CAO bulle <ref> <nom>` ;
-  2. elle écrit aussi les **données des bulles** (`bulles.txt` : `PROJET`, `BULLE <ref>`, `NOM`, `CHAMP <nom>=<valeur>` — l'ordre des `BULLE` est l'ordre du programme) ;
+  2. elle écrit aussi les **données des bulles** (`bulles.txt` : `PROJET`, `BULLE <ref>`, `NOM`, `POINT <sens> <type>`, `CHAMP <nom>=<valeur>` — l'ordre des `BULLE` est l'ordre du programme) et les **câbles du plateau** (`liaisons.txt` : `LIAISON <ref source> <nom> <ref cible>`, le nom est le type partagé des deux points) ;
   3. elle crée un **conteneur Docker** et y monte le dossier de run ;
   4. un **runner** (script bash de l'image) **lit le programme ligne par ligne en re-ouvrant le fichier** (curseur d'octets) et l'exécute ; une borne change la bulle courante (`CAO_BULLE_COURANTE`) ;
   5. avant lancement, l'application expose en **variables d'environnement Docker** les chemins utiles — le runner et les programmes s'en servent ;
-  6. les **sorties** sont écrites dans **`sorties.out`** : une ligne `numero|ref|texte` par sortie (la bulle émettrice est connue via `CAO_BULLE_COURANTE`) — via l'utilitaire `cao-ecrire-sortie` ; les **lignes en échec** (code non nul) sont notées dans `erreurs.out` (`ref|code|ligne`) ;
+  6. les **sorties** sont écrites dans **`sorties.out`** : une ligne `numero|ref|texte` par sortie (l'info affichée sous la bulle) — via l'utilitaire `cao-ecrire-sortie` ; les **valeurs des points de sortie** dans **`valeurs.out`** (`ref|nom|valeur`) ; les **lignes en échec** (code non nul) dans `erreurs.out` (`ref|code|ligne`) ;
   7. l'application relit ces fichiers et **affiche la sortie sous la bulle** concernée, les erreurs en rouge.
-- **Programmes utilitaires de l'image** (chaînage des bulles) :
-  - `cao-ecrire-sortie "texte"` : écrit une sortie **au format** dans `sorties.out` (numéro automatique, bulle émettrice = courante) ;
-  - `cao-derniere-sortie` : **renvoie la dernière sortie écrite** — la sortie d'une bulle devient ainsi l'**entrée de la bulle suivante** (ex. `ENTREE=$(cao-derniere-sortie)`) ;
+- **Programmes utilitaires de l'image** (le chaînage passe par les **câbles** : le nom d'une entrée/sortie est le **type** de son point) :
+  - `cao-ecrire-sortie "info"` : l'info **s'affiche sous la bulle** lors du Run ;
+  - `cao-ecrire-sortie "valeur" <sortie>` : l'info s'affiche **et** la valeur est **transmise par le point de sortie nommé** (qui doit exister sur la bulle) ;
+  - `cao-entree <nom>` : **renvoie la valeur reçue sur le point d'entrée nommé** — la valeur écrite par la bulle reliée par le câble, via son point de sortie du même nom ;
   - `cao-bulle [moi|precedente|prochaine]` : **renvoie la référence** de la bulle courante (défaut), de la précédente ou de la suivante, dans l'ordre du programme ;
   - `cao-parametres [ref]` : **renvoie les paramètres** (champs de base + libres) d'une bulle, une ligne `nom=valeur` par paramètre (défaut : la bulle courante) — combiné : `cao-parametres $(cao-bulle precedente)`.
 - **Scripts auto-modifiants** : certaines lignes peuvent modifier le fichier programme lui-même. Bash bufferise ses lectures de façon non fiable (comportement dépendant de la version — recherches Unix.SE/SO) ; le runner contourne cela en relisant le fichier à chaque ligne (curseur d'octets), sans dépendre du buffer de bash.
-- **Variables d'environnement** : un bouton, à côté de l'éditeur de code, affiche leurs **noms** quand on clique dessus. MOC : `CAO_PROGRAMME` (fichier programme), `CAO_SORTIES` (`sorties.out`), `CAO_ERREURS` (`erreurs.out`), `CAO_BULLES` (`bulles.txt`), `CAO_PROJET` (nom du projet), `CAO_BULLE_COURANTE` (bulle en cours d'exécution, mise à jour par le runner).
+- **Variables d'environnement** : un bouton, à côté de l'éditeur de code, les affiche — les utilitaires en **menus dépliants**, une entrée par forme d'appel avec sa description. MOC : `CAO_PROGRAMME` (fichier programme), `CAO_SORTIES` (`sorties.out`), `CAO_VALEURS` (`valeurs.out`), `CAO_LIAISONS` (`liaisons.txt`), `CAO_ERREURS` (`erreurs.out`), `CAO_BULLES` (`bulles.txt`), `CAO_PROJET` (nom du projet), `CAO_BULLE_COURANTE` (bulle en cours d'exécution, mise à jour par le runner).
 - **Image Docker** : embarquée dans l'application (crate `cao-run`), matérialisée dans `~/.cao/runner/` et reconstruite à chaque Run (cache Docker) — image `cao-runner`, base `debian:bookworm-slim`, **aucune dépendance externe** (les utilitaires lisent `bulles.txt` en awk, pas de jq). Le dossier de run vit dans `<projet>/.cao-run/`.
 - Références étudiées : Jupyter (sorties numérotées liées à la cellule — même modèle que `sorties.out`), Node-RED (exécution de fonctions dans un runtime), moteurs de workflow (fichiers d'artefacts/outputs). Détail dans `choix-technologiques.md` §7.
 

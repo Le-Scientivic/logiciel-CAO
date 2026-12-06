@@ -52,29 +52,41 @@ fn entrer(editeur: &mut Editeur, reference: &cao_model::Ref) {
 }
 
 #[test]
-fn vars_execution_sont_les_six_de_la_doc() {
-    assert_eq!(VARS_EXECUTION.len(), 6);
+fn vars_execution_sont_les_huit_de_la_doc() {
+    assert_eq!(VARS_EXECUTION.len(), 8);
     assert!(VARS_EXECUTION.contains(&"CAO_PROGRAMME"));
     assert!(VARS_EXECUTION.contains(&"CAO_SORTIES"));
+    assert!(VARS_EXECUTION.contains(&"CAO_VALEURS"));
+    assert!(VARS_EXECUTION.contains(&"CAO_LIAISONS"));
     assert!(VARS_EXECUTION.contains(&"CAO_ERREURS"));
     assert!(VARS_EXECUTION.contains(&"CAO_BULLES"));
     assert!(VARS_EXECUTION.contains(&"CAO_PROJET"));
     assert!(VARS_EXECUTION.contains(&"CAO_BULLE_COURANTE"));
     // Les programmes utilitaires de l'image (cdc §4.6) sont aussi
-    // documentés dans l'inspecteur.
+    // documentés dans l'inspecteur, avec leurs formes d'appel.
     assert_eq!(UTILITAIRES_EXECUTION.len(), 4);
     assert!(
         UTILITAIRES_EXECUTION
             .iter()
-            .any(|(nom, _)| nom.starts_with("cao-parametres")),
+            .any(|utilitaire| utilitaire.nom == "cao-parametres"),
         "cao-parametres est documenté"
     );
     assert!(
         UTILITAIRES_EXECUTION
             .iter()
-            .any(|(nom, _)| nom.starts_with("cao-bulle")),
+            .any(|utilitaire| utilitaire.nom == "cao-bulle"),
         "cao-bulle est documenté"
     );
+    let ecrire_sortie = UTILITAIRES_EXECUTION
+        .iter()
+        .find(|utilitaire| utilitaire.nom == "cao-ecrire-sortie")
+        .expect("cao-ecrire-sortie documenté");
+    assert_eq!(ecrire_sortie.appels.len(), 2, "info seule et info + sortie");
+    let entree = UTILITAIRES_EXECUTION
+        .iter()
+        .find(|utilitaire| utilitaire.nom == "cao-entree")
+        .expect("cao-entree documenté");
+    assert_eq!(entree.appels.len(), 1, "l'entrée se lit par son nom");
 }
 
 #[test]
@@ -823,17 +835,30 @@ fn run_affiche_les_sorties_sous_les_bulles() {
     }
     let mut editeur = editeur_test("run");
     let mut message = None;
-    // Deux bulles programmées : la première écrit une sortie, la
-    // deuxième la chaîne (cdc §4.6).
+    // Deux bulles programmées et reliées par un câble : la première
+    // émet par sa sortie « pression », la deuxième la reçoit sur son
+    // entrée du même nom (cdc §4.6).
     let premiere = creer_bulle(&mut editeur, "Premiere");
-    editeur.saisir_champ("codeDebut", "cao-ecrire-sortie \"bonjour\"");
+    editeur.saisir_champ(
+        "codeDebut",
+        "cao-ecrire-sortie \"pression : 3 bar\" pression",
+    );
     editeur.publier_champ("codeDebut", "alice", &mut message);
+    editeur.creer_point_pour(&premiere, "sortie", "pression", "alice", &mut message);
     let deuxieme = creer_bulle(&mut editeur, "Deuxieme");
     editeur.saisir_champ(
         "codeDebut",
-        "cao-ecrire-sortie \"reçu : $(cao-derniere-sortie)\"",
+        "cao-ecrire-sortie \"reçu : $(cao-entree pression)\"",
     );
     editeur.publier_champ("codeDebut", "alice", &mut message);
+    editeur.creer_point_pour(&deuxieme, "entree", "pression", "alice", &mut message);
+    // Le câble : sortie de la première -> entrée de la deuxième.
+    editeur.choisir_outil(Outil::Cable);
+    let sortie = editeur.points_de(&premiere)[0].0.clone();
+    let entree = editeur.points_de(&deuxieme)[0].0.clone();
+    editeur.traiter_evenement(EvenementTableau::ClicPoint(sortie), "alice", &mut message);
+    editeur.traiter_evenement(EvenementTableau::ClicPoint(entree), "alice", &mut message);
+    assert_eq!(editeur.cables_du_plateau().len(), 1, "câble tracé");
 
     editeur.lancer_run(&mut message);
 
@@ -850,12 +875,12 @@ fn run_affiche_les_sorties_sous_les_bulles() {
     };
     assert_eq!(
         sorties_de(&premiere),
-        vec!["#1 bonjour".to_string()],
+        vec!["#1 pression : 3 bar".to_string()],
         "la sortie s'affiche sous la bulle émettrice"
     );
     assert_eq!(
         sorties_de(&deuxieme),
-        vec!["#2 reçu : bonjour".to_string()],
-        "la sortie chaînée s'affiche sous la deuxième bulle"
+        vec!["#2 reçu : pression : 3 bar".to_string()],
+        "l'entrée arrive par le câble : la valeur de la sortie reliée"
     );
 }

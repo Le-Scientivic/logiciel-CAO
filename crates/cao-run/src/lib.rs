@@ -24,10 +24,15 @@ use std::process::Command;
 
 /// Le fichier programme assemblé.
 pub const FICHIER_PROGRAMME: &str = "programme.txt";
-/// Les données des bulles du plateau (références, noms, paramètres).
+/// Les données des bulles du plateau (références, noms, paramètres,
+/// points).
 pub const FICHIER_BULLES: &str = "bulles.txt";
-/// Les sorties du run : `numero|ref|texte`.
+/// Les câbles du plateau : `LIAISON <ref source> <nom> <ref cible>`.
+pub const FICHIER_LIAISONS: &str = "liaisons.txt";
+/// Les sorties du run : `numero|ref|texte` (affichage sous bulle).
 pub const FICHIER_SORTIES: &str = "sorties.out";
+/// Les valeurs des points de sortie : `ref|nom|valeur`.
+pub const FICHIER_VALEURS: &str = "valeurs.out";
 /// Les erreurs d'exécution : `ref|code|ligne`.
 pub const FICHIER_ERREURS: &str = "erreurs.out";
 /// Le nom de l'image Docker du runner.
@@ -41,10 +46,7 @@ const FICHIERS_IMAGE: [(&str, &str); 6] = [
         "cao-ecrire-sortie.sh",
         include_str!("../image/cao-ecrire-sortie.sh"),
     ),
-    (
-        "cao-derniere-sortie.sh",
-        include_str!("../image/cao-derniere-sortie.sh"),
-    ),
+    ("cao-entree.sh", include_str!("../image/cao-entree.sh")),
     ("cao-bulle.sh", include_str!("../image/cao-bulle.sh")),
     (
         "cao-parametres.sh",
@@ -62,6 +64,9 @@ pub struct BulleRun {
     pub nom: String,
     /// Les paramètres : champs de base A0 + libres (hors codes).
     pub champs: BTreeMap<String, String>,
+    /// Les points de connexion : (sens, type) — le type fait le nom
+    /// des sorties et entrées de `cao-ecrire-sortie`/`cao-entree`.
+    pub points: Vec<(String, String)>,
     /// Le code bash de début.
     pub code_debut: String,
     /// Le code bash de fin.
@@ -93,6 +98,31 @@ pub fn bulles_du_plateau(modele: &Modele, plateau: &Ref) -> Vec<BulleRun> {
                 })
                 .map(|(nom, valeur)| (nom.clone(), valeur.clone()))
                 .collect();
+            let points = modele
+                .enfants
+                .get(reference)
+                .into_iter()
+                .flatten()
+                .filter(|point| {
+                    modele
+                        .objet_vivant(point)
+                        .is_some_and(|objet| objet.type_objet == TypeObjet::PointConnexion)
+                })
+                .map(|point| {
+                    let sens = modele
+                        .points_connexion
+                        .get(point)
+                        .map(|connexion| connexion.sens.clone())
+                        .unwrap_or_default();
+                    let type_point = modele
+                        .champs
+                        .get(point)
+                        .and_then(|champs| champs.get("typePoint"))
+                        .cloned()
+                        .unwrap_or_default();
+                    (sens, type_point)
+                })
+                .collect();
             BulleRun {
                 reference: reference.clone(),
                 nom: modele
@@ -100,6 +130,7 @@ pub fn bulles_du_plateau(modele: &Modele, plateau: &Ref) -> Vec<BulleRun> {
                     .and_then(|objet| objet.nom.clone())
                     .unwrap_or_else(|| "(sans nom)".to_string()),
                 champs,
+                points,
                 code_debut,
                 code_fin,
             }
@@ -135,12 +166,16 @@ pub fn texte_programme(bulles: &[BulleRun]) -> String {
 
 /// Le fichier des données des bulles : l'ordre des `BULLE` fait
 /// l'ordre `cao-bulle precedente/prochaine`, les `CHAMP` les
-/// paramètres de `cao-parametres`.
+/// paramètres de `cao-parametres`, les `POINT` les sorties et
+/// entrées nommées (par leur type).
 pub fn texte_bulles(bulles: &[BulleRun], projet: &str) -> String {
     let mut texte = format!("PROJET {projet}\n");
     for bulle in bulles {
         texte.push_str(&format!("BULLE {}\n", bulle.reference.comme_chaine()));
         texte.push_str(&format!("NOM {}\n", bulle.nom));
+        for (sens, type_point) in &bulle.points {
+            texte.push_str(&format!("POINT {sens} {type_point}\n"));
+        }
         for (nom, valeur) in &bulle.champs {
             // Une valeur sur une seule ligne (format plat).
             let valeur = valeur.replace(['\n', '\r'], "  ");
@@ -150,13 +185,56 @@ pub fn texte_bulles(bulles: &[BulleRun], projet: &str) -> String {
     texte
 }
 
-/// Prépare un dossier de run : programme, données, sorties et
-/// erreurs vides.
-pub fn preparer(dossier: &Path, bulles: &[BulleRun], projet: &str) -> std::io::Result<()> {
+/// Le fichier des câbles du plateau (cdc §4.3, §4.6) : une ligne
+/// `LIAISON <ref source> <nom> <ref cible>` par câble vivant — le
+/// nom est le type (partagé) des deux points reliés. `cao-entree`
+/// s'en sert pour retrouver la valeur émise par la bulle source.
+/// `proprietaire` : le porte-câbles du plateau — la bulle regardée,
+/// ou l'environnement dans la vue initiale.
+pub fn texte_liaisons(modele: &Modele, proprietaire: &Ref) -> String {
+    modele
+        .cables
+        .iter()
+        .filter(|(reference, _)| {
+            modele.objet_vivant(reference).is_some()
+                && modele
+                    .objets
+                    .get(reference)
+                    .and_then(|objet| objet.parent.as_ref())
+                    == Some(proprietaire)
+        })
+        .filter_map(|(_, cable)| {
+            let source = modele.points_connexion.get(&cable.sortie)?;
+            let cible = modele.points_connexion.get(&cable.entree)?;
+            let nom = modele
+                .champs
+                .get(&cable.sortie)
+                .and_then(|champs| champs.get("typePoint"))
+                .cloned()
+                .unwrap_or_default();
+            Some(format!(
+                "LIAISON {} {nom} {}\n",
+                source.bulle.comme_chaine(),
+                cible.bulle.comme_chaine()
+            ))
+        })
+        .collect()
+}
+
+/// Prépare un dossier de run : programme, données, liaisons,
+/// sorties, valeurs et erreurs vides.
+pub fn preparer(
+    dossier: &Path,
+    bulles: &[BulleRun],
+    liaisons: &str,
+    projet: &str,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(dossier)?;
     std::fs::write(dossier.join(FICHIER_PROGRAMME), texte_programme(bulles))?;
     std::fs::write(dossier.join(FICHIER_BULLES), texte_bulles(bulles, projet))?;
+    std::fs::write(dossier.join(FICHIER_LIAISONS), liaisons)?;
     std::fs::write(dossier.join(FICHIER_SORTIES), "")?;
+    std::fs::write(dossier.join(FICHIER_VALEURS), "")?;
     std::fs::write(dossier.join(FICHIER_ERREURS), "")?;
     Ok(())
 }
@@ -275,6 +353,8 @@ pub fn executer(dossier: &Path, projet: &str) -> Result<String, ErreurRun> {
         .args(["--workdir", "/cao"])
         .args(["-e", "CAO_PROGRAMME=/cao/programme.txt"])
         .args(["-e", "CAO_SORTIES=/cao/sorties.out"])
+        .args(["-e", "CAO_VALEURS=/cao/valeurs.out"])
+        .args(["-e", "CAO_LIAISONS=/cao/liaisons.txt"])
         .args(["-e", "CAO_ERREURS=/cao/erreurs.out"])
         .args(["-e", "CAO_BULLES=/cao/bulles.txt"])
         .arg("-e")
@@ -330,6 +410,10 @@ mod tests {
                     ("action".to_string(), "Écrire une sortie".to_string()),
                     ("tension".to_string(), "12 V".to_string()),
                 ]),
+                points: vec![
+                    ("entree".to_string(), "tension".to_string()),
+                    ("sortie".to_string(), "pression".to_string()),
+                ],
                 code_debut: "cao-ecrire-sortie \"hello\"".into(),
                 code_fin: String::new(),
             },
@@ -337,6 +421,7 @@ mod tests {
                 reference: Ref::depuis_chaine("bbb"),
                 nom: "Deuxième".into(),
                 champs: BTreeMap::new(),
+                points: Vec::new(),
                 code_debut: String::new(),
                 code_fin: String::new(),
             },
@@ -363,6 +448,10 @@ mod tests {
         let position_bbb = lignes.iter().position(|l| *l == "BULLE bbb").unwrap();
         assert!(position_aaa < position_bbb, "ordre du journal");
         assert!(texte.contains("NOM Première\n"));
+        assert!(
+            texte.contains("POINT entree tension\nPOINT sortie pression\n"),
+            "les points font les entrées/sorties nommées"
+        );
         assert!(texte.contains("CHAMP action=Écrire une sortie\n"));
         assert!(texte.contains("CHAMP tension=12 V\n"));
         assert!(
@@ -376,7 +465,7 @@ mod tests {
         let dossier =
             std::env::temp_dir().join(format!("cao-run-test-{}", uuid::Uuid::now_v7().simple()));
         std::fs::create_dir_all(&dossier).unwrap();
-        preparer(&dossier, &bulles_exemple(), "test").unwrap();
+        preparer(&dossier, &bulles_exemple(), "", "test").unwrap();
         std::fs::write(
             dossier.join(FICHIER_SORTIES),
             "1|aaa|première sortie\n2|bbb|avec | dans le texte\n",

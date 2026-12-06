@@ -55,34 +55,70 @@ const MARGE_SENS: f64 = 10.0;
 /// Variables d'environnement exposées aux programmes exécutés
 /// (cdc §4.6, choix-technologiques §6.3). Le bouton de l'inspecteur
 /// les affiche à côté des éditeurs de code.
-pub const VARS_EXECUTION: [&str; 6] = [
+pub const VARS_EXECUTION: [&str; 8] = [
     "CAO_PROGRAMME",
     "CAO_SORTIES",
+    "CAO_VALEURS",
+    "CAO_LIAISONS",
     "CAO_ERREURS",
     "CAO_BULLES",
     "CAO_PROJET",
     "CAO_BULLE_COURANTE",
 ];
 
-/// Programmes utilitaires de l'image du Run (cdc §4.6) : (nom, rôle),
-/// affichés à côté des variables d'environnement.
-pub const UTILITAIRES_EXECUTION: [(&str, &str); 4] = [
-    (
-        "cao-ecrire-sortie \"texte\"",
-        "écrit une sortie pour la bulle courante",
-    ),
-    (
-        "cao-derniere-sortie",
-        "renvoie la dernière sortie écrite (entrée de la suivante)",
-    ),
-    (
-        "cao-bulle [moi|precedente|prochaine]",
-        "référence d'une bulle du plateau",
-    ),
-    (
-        "cao-parametres [ref]",
-        "paramètres d'une bulle (défaut : la courante)",
-    ),
+/// Un programme utilitaire de l'image du Run (cdc §4.6) : nom affiché
+/// et formes d'appel documentées dans l'inspecteur.
+pub struct UtilitaireExecution {
+    /// Le nom du programme.
+    pub nom: &'static str,
+    /// Ses formes d'appel : (appel, description).
+    pub appels: &'static [(&'static str, &'static str)],
+}
+
+/// Programmes utilitaires de l'image du Run (cdc §4.6), affichés en
+/// menus dépliants dans l'inspecteur.
+pub const UTILITAIRES_EXECUTION: [UtilitaireExecution; 4] = [
+    UtilitaireExecution {
+        nom: "cao-ecrire-sortie",
+        appels: &[
+            (
+                "cao-ecrire-sortie \"info\"",
+                "affiche l'info sous la bulle lors du Run",
+            ),
+            (
+                "cao-ecrire-sortie \"valeur\" <sortie>",
+                "affiche l'info et transmet la valeur par le point de sortie nommé",
+            ),
+        ],
+    },
+    UtilitaireExecution {
+        nom: "cao-entree",
+        appels: &[(
+            "cao-entree <entree>",
+            "renvoie la valeur reçue sur le point d'entrée nommé (via le câble)",
+        )],
+    },
+    UtilitaireExecution {
+        nom: "cao-bulle",
+        appels: &[
+            ("cao-bulle moi", "référence de la bulle courante"),
+            ("cao-bulle precedente", "référence de la bulle précédente"),
+            ("cao-bulle prochaine", "référence de la bulle suivante"),
+        ],
+    },
+    UtilitaireExecution {
+        nom: "cao-parametres",
+        appels: &[
+            (
+                "cao-parametres",
+                "paramètres de la bulle courante (nom=valeur)",
+            ),
+            (
+                "cao-parametres <ref>",
+                "paramètres d'une autre bulle, par sa référence",
+            ),
+        ],
+    },
 ];
 
 /// Message éphémère affiché en surimpression.
@@ -1019,8 +1055,25 @@ impl Editeur {
                     self.trace = Some(trace);
                     return;
                 }
-                let proprietaire = self.proprietaire_points();
                 let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+                // Le porte-câbles du plateau : la bulle regardée, ou
+                // l'environnement (créé au besoin) dans la vue
+                // initiale (cdc §4.2).
+                let proprietaire = match self.pile.last() {
+                    Some(conteneur) => conteneur.clone(),
+                    None => match self.environnement() {
+                        Some(environnement) => environnement,
+                        None => match transaction
+                            .creer_objet(&self.projet.racine, TypeObjet::Environnement)
+                        {
+                            Ok(environnement) => environnement,
+                            Err(erreur) => {
+                                signaler(message, erreur.to_string(), true);
+                                return;
+                            }
+                        },
+                    },
+                };
                 let cable = match transaction.creer_cable(&proprietaire, &trace.depart, &reference)
                 {
                     Ok(cable) => cable,
@@ -1414,7 +1467,12 @@ impl Editeur {
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join(".cao-run");
-        if let Err(erreur) = cao_run::preparer(&dossier, &bulles, &self.projet.nom()) {
+        // Les câbles du plateau (chaînage cao-entree, cdc §4.6) :
+        // leur propriétaire est la bulle regardée, ou l'environnement
+        // dans la vue initiale.
+        let proprietaire = self.proprietaire_points();
+        let liaisons = cao_run::texte_liaisons(&self.projet.modele, &proprietaire);
+        if let Err(erreur) = cao_run::preparer(&dossier, &bulles, &liaisons, &self.projet.nom()) {
             signaler(message, erreur.to_string(), true);
             return;
         }
@@ -2144,7 +2202,8 @@ fn afficher_inspecteur(
     }
 
     // Variables d'environnement et programmes utilitaires du Run
-    // (cdc §4.6) : un bouton les affiche.
+    // (cdc §4.6) : un bouton les affiche, les utilitaires en menus
+    // dépliants (une entrée par forme d'appel).
     if ui.button("Variables d'exécution").clicked() {
         editeur.vars_visibles = !editeur.vars_visibles;
     }
@@ -2156,11 +2215,17 @@ fn afficher_inspecteur(
         ui.small("Exposées par le Run aux programmes, dans le conteneur.");
         ui.add_space(6.0);
         ui.label("Programmes utilitaires de l'image :");
-        for (nom, role) in UTILITAIRES_EXECUTION {
-            ui.horizontal(|ui| {
-                ui.monospace(nom);
-                ui.small(role);
-            });
+        for utilitaire in &UTILITAIRES_EXECUTION {
+            egui::CollapsingHeader::new(utilitaire.nom)
+                .default_open(false)
+                .show(ui, |ui| {
+                    for (appel, description) in utilitaire.appels {
+                        ui.horizontal(|ui| {
+                            ui.monospace(*appel);
+                            ui.small(*description);
+                        });
+                    }
+                });
         }
     }
 

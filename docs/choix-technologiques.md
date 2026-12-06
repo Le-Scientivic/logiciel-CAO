@@ -110,19 +110,26 @@ Le Run assemble les codes bash des bulles dans un **fichier programme**, l'exéc
 - Le runner **marque les bornes de chaque bulle** dans le programme et met à jour `CAO_BULLE_COURANTE` en entrant dans chaque section.
 - **Variables d'environnement** exposées au conteneur (bouton d'affichage dans l'UI) :
   - `CAO_PROGRAMME` : chemin du fichier programme dans le conteneur ;
-  - `CAO_SORTIES` : chemin du fichier `sorties.out` à écrire ;
+  - `CAO_SORTIES` : chemin du fichier `sorties.out` à écrire (info affichée sous la bulle) ;
+  - `CAO_VALEURS` : chemin du fichier `valeurs.out` (valeurs des points de sortie, `ref|nom|valeur`) ;
+  - `CAO_LIAISONS` : chemin du fichier `liaisons.txt` (câbles du plateau, `LIAISON <ref source> <nom> <ref cible>`) ;
+  - `CAO_ERREURS` : chemin du fichier `erreurs.out` (`ref|code|ligne`) ;
+  - `CAO_BULLES` : chemin du fichier `bulles.txt` (données des bulles : noms, points, paramètres) ;
   - `CAO_PROJET` : nom du projet (journalisation) ;
   - `CAO_BULLE_COURANTE` : identifiant de la bulle en cours d'exécution (mise à jour par le runner).
-- **Programmes utilitaires livrés dans l'image** (chaînage des bulles) :
-  - `cao-ecrire-sortie "texte"` : ajoute `id_bulle|numéro|texte` dans `$CAO_SORTIES` (id lu dans `$CAO_BULLE_COURANTE`, numéro auto-incrémenté) ;
-  - `cao-derniere-sortie` : imprime le champ `texte` de la **dernière ligne** de `$CAO_SORTIES` — la sortie d'une bulle devient l'entrée de la suivante dans l'ordre d'exécution (ex. `ENTREE=$(cao-derniere-sortie)`).
-  - Évolution possible : `cao-sortie-de <id_bulle>` (lecture par bulle émettrice) si le simple « dernière » ne suffit plus.
-- Image MOC : base `debian:stable-slim` (bash + coreutils) ; le runner et les utilitaires sont livrés **dans l'image** (Dockerfile versionné dans le dépôt, `crates/cao-exec/docker/`).
+- **Programmes utilitaires livrés dans l'image** (le chaînage passe par les **câbles** : le nom d'une entrée/sortie est le type de son point) :
+  - `cao-ecrire-sortie "info"` : affiche l'info sous la bulle lors du Run (`numero|ref|texte` dans `$CAO_SORTIES`) ;
+  - `cao-ecrire-sortie "valeur" <sortie>` : en plus, transmet la valeur par le point de sortie nommé (qui doit exister sur la bulle) — `ref|nom|valeur` dans `$CAO_VALEURS` ;
+  - `cao-entree <nom>` : imprime la valeur reçue sur le point d'entrée nommé — celle écrite par la bulle reliée par le câble (`$CAO_LIAISONS` + `$CAO_VALEURS`) ;
+  - `cao-bulle [moi|precedente|prochaine]` : référence d'une bulle, dans l'ordre du programme ;
+  - `cao-parametres [ref]` : paramètres d'une bulle (`nom=valeur` par ligne, défaut : la courante).
+- Image MOC : base `debian:bookworm-slim` (bash + coreutils) ; le runner et les utilitaires sont **embarqués dans la crate `cao-run`** (matérialisés dans `~/.cao/runner`, image reconstruite à chaque Run).
 
 ### 6.4 Sorties
 
-- `sorties.out` : lignes `id_bulle|numéro|texte` (sorties numérotées, liées à la bulle émettrice — modèle Jupyter). Format exact à figer en M5.
-- L'application relit le fichier après exécution et affiche chaque sortie **sous la bulle** émettrice ; les erreurs d'exécution sont signalées de la même façon.
+- `sorties.out` : lignes `numero|ref|texte` — l'info affichée sous la bulle émettrice (modèle Jupyter : sorties numérotées liées à la cellule).
+- `valeurs.out` : lignes `ref|nom|valeur` — les valeurs transmises par les points de sortie nommés (`cao-entree` les relit par le câble).
+- L'application relit ces fichiers après exécution et affiche chaque sortie **sous la bulle** émettrice ; les erreurs d'exécution sont signalées de la même façon.
 
 ## 7. Bibliothèque applicative (MOC, M4) — NOUVEAU
 
