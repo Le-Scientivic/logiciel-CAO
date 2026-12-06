@@ -54,14 +54,26 @@ fn entrer(editeur: &mut Editeur, reference: &cao_model::Ref) {
 #[test]
 fn vars_execution_sont_les_huit_de_la_doc() {
     assert_eq!(VARS_EXECUTION.len(), 8);
-    assert!(VARS_EXECUTION.contains(&"CAO_PROGRAMME"));
-    assert!(VARS_EXECUTION.contains(&"CAO_SORTIES"));
-    assert!(VARS_EXECUTION.contains(&"CAO_VALEURS"));
-    assert!(VARS_EXECUTION.contains(&"CAO_LIAISONS"));
-    assert!(VARS_EXECUTION.contains(&"CAO_ERREURS"));
-    assert!(VARS_EXECUTION.contains(&"CAO_BULLES"));
-    assert!(VARS_EXECUTION.contains(&"CAO_PROJET"));
-    assert!(VARS_EXECUTION.contains(&"CAO_BULLE_COURANTE"));
+    let noms: Vec<&str> = VARS_EXECUTION.iter().map(|(nom, _)| *nom).collect();
+    for attendu in [
+        "CAO_PROGRAMME",
+        "CAO_SORTIES",
+        "CAO_VALEURS",
+        "CAO_LIAISONS",
+        "CAO_ERREURS",
+        "CAO_BULLES",
+        "CAO_PROJET",
+        "CAO_BULLE_COURANTE",
+    ] {
+        assert!(noms.contains(&attendu), "{attendu} est documenté");
+    }
+    // Chaque variable décrit ce qu'elle stocke.
+    assert!(
+        VARS_EXECUTION
+            .iter()
+            .all(|(_, stockee)| !stockee.is_empty()),
+        "chaque variable a sa description"
+    );
     // Les utilitaires à formes fixes (cao-bulle, cao-parametres) sont
     // documentés dans l'inspecteur ; cao-ecrire-sortie et cao-entree
     // ont une forme par point existant (test dédié ci-dessous).

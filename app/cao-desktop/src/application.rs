@@ -53,17 +53,36 @@ const CONTRAINTES_A0: [&str; 4] = [
 const MARGE_SENS: f64 = 10.0;
 
 /// Variables d'environnement exposées aux programmes exécutés
-/// (cdc §4.6, choix-technologiques §6.3). Le bouton de l'inspecteur
-/// les affiche à côté des éditeurs de code.
-pub const VARS_EXECUTION: [&str; 8] = [
-    "CAO_PROGRAMME",
-    "CAO_SORTIES",
-    "CAO_VALEURS",
-    "CAO_LIAISONS",
-    "CAO_ERREURS",
-    "CAO_BULLES",
-    "CAO_PROJET",
-    "CAO_BULLE_COURANTE",
+/// (cdc §4.6, choix-technologiques §6.3) : (nom, ce qu'elle
+/// stocke). Le bouton de l'inspecteur les affiche à côté des
+/// éditeurs de code.
+pub const VARS_EXECUTION: [(&str, &str); 8] = [
+    (
+        "CAO_PROGRAMME",
+        "le fichier programme (les codes des bulles, ligne par ligne)",
+    ),
+    (
+        "CAO_SORTIES",
+        "sorties.out : les infos affichées sous les bulles",
+    ),
+    (
+        "CAO_VALEURS",
+        "valeurs.out : les valeurs écrites par les points de sortie",
+    ),
+    (
+        "CAO_LIAISONS",
+        "liaisons.txt : les câbles du plateau (qui alimente quelle entrée)",
+    ),
+    ("CAO_ERREURS", "erreurs.out : les lignes de code en échec"),
+    (
+        "CAO_BULLES",
+        "bulles.txt : noms, points et paramètres des bulles du plateau",
+    ),
+    ("CAO_PROJET", "le nom du projet"),
+    (
+        "CAO_BULLE_COURANTE",
+        "la référence de la bulle en cours d'exécution (mise à jour par le runner)",
+    ),
 ];
 
 /// Un programme utilitaire de l'image du Run (cdc §4.6) : nom affiché
@@ -2230,8 +2249,11 @@ fn afficher_inspecteur(
     }
     if editeur.vars_visibles {
         ui.label("Variables d'environnement :");
-        for variable in VARS_EXECUTION {
-            ui.monospace(variable);
+        for (variable, stockee) in VARS_EXECUTION {
+            ui.horizontal(|ui| {
+                ui.monospace(variable);
+                ui.small(stockee);
+            });
         }
         ui.small("Exposées par le Run aux programmes, dans le conteneur.");
         ui.add_space(6.0);
