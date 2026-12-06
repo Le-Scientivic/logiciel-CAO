@@ -2,7 +2,7 @@
 //! code bash début/fin, décomposition sur plusieurs niveaux,
 //! restitution par rejeu du journal.
 
-use cao_desktop::application::{Editeur, VARS_EXECUTION};
+use cao_desktop::application::{Editeur, UTILITAIRES_EXECUTION, VARS_EXECUTION};
 use cao_desktop::projet::{Projet, FICHIER_JOURNAL};
 use cao_desktop::tableau_blanc::{CorpsElement, EvenementTableau, Outil, SensPoint};
 
@@ -60,6 +60,21 @@ fn vars_execution_sont_les_six_de_la_doc() {
     assert!(VARS_EXECUTION.contains(&"CAO_BULLES"));
     assert!(VARS_EXECUTION.contains(&"CAO_PROJET"));
     assert!(VARS_EXECUTION.contains(&"CAO_BULLE_COURANTE"));
+    // Les programmes utilitaires de l'image (cdc §4.6) sont aussi
+    // documentés dans l'inspecteur.
+    assert_eq!(UTILITAIRES_EXECUTION.len(), 4);
+    assert!(
+        UTILITAIRES_EXECUTION
+            .iter()
+            .any(|(nom, _)| nom.starts_with("cao-parametres")),
+        "cao-parametres est documenté"
+    );
+    assert!(
+        UTILITAIRES_EXECUTION
+            .iter()
+            .any(|(nom, _)| nom.starts_with("cao-bulle")),
+        "cao-bulle est documenté"
+    );
 }
 
 #[test]

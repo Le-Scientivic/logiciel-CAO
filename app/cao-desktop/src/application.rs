@@ -64,6 +64,27 @@ pub const VARS_EXECUTION: [&str; 6] = [
     "CAO_BULLE_COURANTE",
 ];
 
+/// Programmes utilitaires de l'image du Run (cdc §4.6) : (nom, rôle),
+/// affichés à côté des variables d'environnement.
+pub const UTILITAIRES_EXECUTION: [(&str, &str); 4] = [
+    (
+        "cao-ecrire-sortie \"texte\"",
+        "écrit une sortie pour la bulle courante",
+    ),
+    (
+        "cao-derniere-sortie",
+        "renvoie la dernière sortie écrite (entrée de la suivante)",
+    ),
+    (
+        "cao-bulle [moi|precedente|prochaine]",
+        "référence d'une bulle du plateau",
+    ),
+    (
+        "cao-parametres [ref]",
+        "paramètres d'une bulle (défaut : la courante)",
+    ),
+];
+
 /// Message éphémère affiché en surimpression.
 pub struct Message {
     texte: String,
@@ -1670,17 +1691,27 @@ fn afficher_editeur(
     egui::Panel::left("bibliotheque")
         .default_size(220.0)
         .show(ui, |ui| {
-            afficher_bibliotheque(ui, editeur, auteur, message);
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    afficher_bibliotheque(ui, editeur, auteur, message);
+                });
         });
 
     egui::Panel::right("panneaux")
         .default_size(340.0)
         .show(ui, |ui| {
-            afficher_inspecteur(ui, editeur, auteur, message);
-            ui.separator();
-            if editeur.journal_visible {
-                afficher_journal(ui, editeur);
-            }
+            // L'inspecteur et le journal défilent : le panneau
+            // dépasse vite la hauteur de la fenêtre.
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    afficher_inspecteur(ui, editeur, auteur, message);
+                    ui.separator();
+                    if editeur.journal_visible {
+                        afficher_journal(ui, editeur);
+                    }
+                });
         });
 
     egui::CentralPanel::default().show(ui, |ui| {
@@ -2001,6 +2032,8 @@ fn afficher_inspecteur(
     }
     for (nom, _) in parametres {
         ui.horizontal(|ui| {
+            // Le nom du paramètre, visible à côté de sa valeur.
+            ui.monospace(&nom);
             let tampon = editeur.tampons.entry(nom.clone()).or_default();
             let reponse = egui::TextEdit::singleline(tampon)
                 .desired_width(140.0)
@@ -2110,16 +2143,25 @@ fn afficher_inspecteur(
         editeur.publier_champ("codeFin", auteur, message);
     }
 
-    // Variables d'environnement d'exécution (cdc §4.6) : un bouton
-    // affiche leurs noms.
+    // Variables d'environnement et programmes utilitaires du Run
+    // (cdc §4.6) : un bouton les affiche.
     if ui.button("Variables d'exécution").clicked() {
         editeur.vars_visibles = !editeur.vars_visibles;
     }
     if editeur.vars_visibles {
+        ui.label("Variables d'environnement :");
         for variable in VARS_EXECUTION {
             ui.monospace(variable);
         }
         ui.small("Exposées par le Run aux programmes, dans le conteneur.");
+        ui.add_space(6.0);
+        ui.label("Programmes utilitaires de l'image :");
+        for (nom, role) in UTILITAIRES_EXECUTION {
+            ui.horizontal(|ui| {
+                ui.monospace(nom);
+                ui.small(role);
+            });
+        }
     }
 
     ui.add_space(8.0);
