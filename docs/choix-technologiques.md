@@ -24,8 +24,9 @@ logiciel-cao/
 │   │                         #   points de connexion, hiérarchie, références/IDs)
 │   ├── cao-journal/          # Format du journal : parseur, sérialiseur, validation (NF-5)
 │   ├── cao-history/          # Rejeu, transactions, fusion (merge), compaction
-│   ├── cao-exec/             # (MOC, M5) Exécution : assemblage des programmes,
-│   │                         #   pilotage Docker, lecture des sorties
+│   ├── cao-run/              # (MOC, M5) Exécution : assemblage des programmes,
+│   │                         #   pilotage Docker, lecture des sorties ; image
+│   │                         #   embarquée (runner + utilitaires de chaînage)
 │   ├── cao-biblio/           # (MOC, M4) Bibliothèque applicative : fonctions,
 │   │                         #   dépendances transitives, instanciation
 │   ├── cao-sync/             # (S2) Push/pull type git (transport du dossier projet)

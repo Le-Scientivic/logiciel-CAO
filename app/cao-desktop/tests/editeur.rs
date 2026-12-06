@@ -52,10 +52,12 @@ fn entrer(editeur: &mut Editeur, reference: &cao_model::Ref) {
 }
 
 #[test]
-fn vars_execution_sont_les_quatre_de_la_doc() {
-    assert_eq!(VARS_EXECUTION.len(), 4);
+fn vars_execution_sont_les_six_de_la_doc() {
+    assert_eq!(VARS_EXECUTION.len(), 6);
     assert!(VARS_EXECUTION.contains(&"CAO_PROGRAMME"));
     assert!(VARS_EXECUTION.contains(&"CAO_SORTIES"));
+    assert!(VARS_EXECUTION.contains(&"CAO_ERREURS"));
+    assert!(VARS_EXECUTION.contains(&"CAO_BULLES"));
     assert!(VARS_EXECUTION.contains(&"CAO_PROJET"));
     assert!(VARS_EXECUTION.contains(&"CAO_BULLE_COURANTE"));
 }
@@ -795,5 +797,50 @@ fn sens_effectif_des_points_rapportes_dans_une_bulle() {
         editeur.cables_du_plateau().len(),
         2,
         "sortie de la sous-bulle → sortie de la bulle"
+    );
+}
+
+#[test]
+fn run_affiche_les_sorties_sous_les_bulles() {
+    if !cao_run::docker_disponible() {
+        eprintln!("Docker absent : test sauté (NF-9).");
+        return;
+    }
+    let mut editeur = editeur_test("run");
+    let mut message = None;
+    // Deux bulles programmées : la première écrit une sortie, la
+    // deuxième la chaîne (cdc §4.6).
+    let premiere = creer_bulle(&mut editeur, "Premiere");
+    editeur.saisir_champ("codeDebut", "cao-ecrire-sortie \"bonjour\"");
+    editeur.publier_champ("codeDebut", "alice", &mut message);
+    let deuxieme = creer_bulle(&mut editeur, "Deuxieme");
+    editeur.saisir_champ(
+        "codeDebut",
+        "cao-ecrire-sortie \"reçu : $(cao-derniere-sortie)\"",
+    );
+    editeur.publier_champ("codeDebut", "alice", &mut message);
+
+    editeur.lancer_run(&mut message);
+
+    let sorties_de = |reference: &cao_model::Ref| -> Vec<String> {
+        editeur
+            .elements()
+            .into_iter()
+            .find(|element| element.reference == *reference)
+            .and_then(|element| match element.corps {
+                CorpsElement::BulleA0 { sorties, .. } => Some(sorties),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        sorties_de(&premiere),
+        vec!["#1 bonjour".to_string()],
+        "la sortie s'affiche sous la bulle émettrice"
+    );
+    assert_eq!(
+        sorties_de(&deuxieme),
+        vec!["#2 reçu : bonjour".to_string()],
+        "la sortie chaînée s'affiche sous la deuxième bulle"
     );
 }

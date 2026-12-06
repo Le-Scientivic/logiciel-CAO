@@ -1,0 +1,18 @@
+[package]
+name = "cao-run"
+description = "Exécution des programmes bash des bulles : assemblage, conteneur, sorties"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cao-model = { workspace = true }
+cao-history = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+uuid = { workspace = true }
+cao-journal = { workspace = true }

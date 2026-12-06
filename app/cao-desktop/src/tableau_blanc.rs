@@ -23,6 +23,12 @@ pub enum CorpsElement {
         action: String,
         /// La bulle porte du code bash (début ou fin).
         a_code: bool,
+        /// Les sorties du dernier Run, affichées sous la bulle
+        /// (cdc §4.6).
+        sorties: Vec<String>,
+        /// Les lignes en erreur du dernier Run, affichées sous la
+        /// bulle (cdc §4.6).
+        erreurs: Vec<String>,
     },
     /// Point de connexion (cdc §4.2) : entrée (flèche entrante, à
     /// gauche sur le plateau) ou sortie (flèche sortante, à droite).
@@ -465,6 +471,8 @@ impl TableauBlanc {
                 contraintes,
                 action,
                 a_code,
+                sorties,
+                erreurs,
             } => {
                 let taille = corps.taille() * self.zoom;
                 let rect = Rect::from_center_size(centre, taille);
@@ -522,6 +530,29 @@ impl TableauBlanc {
                         FontId::proportional(9.0 * self.zoom),
                         Color32::from_rgb(140, 210, 255),
                     );
+                }
+                // Sorties du dernier Run sous la bulle (cdc §4.6) ;
+                // les lignes en erreur en rouge.
+                let mut y = rect.bottom() + 12.0 * self.zoom;
+                for texte in erreurs {
+                    peintre.text(
+                        Pos2::new(rect.left() + 8.0 * self.zoom, y),
+                        egui::Align2::LEFT_TOP,
+                        texte,
+                        FontId::proportional(10.0 * self.zoom),
+                        Color32::from_rgb(255, 120, 110),
+                    );
+                    y += 12.0 * self.zoom;
+                }
+                for texte in sorties {
+                    peintre.text(
+                        Pos2::new(rect.left() + 8.0 * self.zoom, y),
+                        egui::Align2::LEFT_TOP,
+                        texte,
+                        FontId::proportional(10.0 * self.zoom),
+                        Color32::from_rgb(150, 220, 160),
+                    );
+                    y += 12.0 * self.zoom;
                 }
             }
             CorpsElement::Point { sens, type_point } => {

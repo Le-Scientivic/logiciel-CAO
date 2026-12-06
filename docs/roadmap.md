@@ -19,7 +19,7 @@
 | M2 | Points de connexion typés (gauche/droite) + héritage dans le tableau enfant | **Terminée** (interface à valider à la main) |
 | M3 | Câbles routables : outil de tracé, nœuds, segments droit/courbé (spline tangente) | **Terminée** (interface à valider à la main) |
 | M4 | Bibliothèque applicative : volet, fonctions, dépendances | **Terminée** (interface à valider à la main) |
-| M5 | Exécution : Run, Docker, runner, variables d'environnement, sorties.out, affichage sous bulle | À venir |
+| M5 | Exécution : Run, Docker, runner, variables d'environnement, sorties.out, affichage sous bulle | **Terminée** (interface à valider à la main) |
 | S2 | Synchronisation type git (push/pull + fusion assistée) | À venir |
 | + | Domaines spécialisés (schéma cinématique, électronique, 3D) sur le socle | Reprise ultérieure |
 
@@ -97,19 +97,19 @@ Objectif : des bulles réutilisables entre projets, en fonctions avec dépendanc
 - [x] **Sens effectif des points rapportés** (amende M2/M3) : depuis l'intérieur d'une bulle, son entrée est une source et sa sortie un puits — l'entrée de la bulle regardée alimente les entrées des sous-bulles (le cœur valide le sens effectif au rejeu ; l'environnement garde la convention A0).
 - [x] **Projets récents** : la page d'accueil liste les dix derniers journaux ouverts ou créés (`~/.cao/projets_recents.json`), les projets disparus sont oubliés.
 
-## Phase M5 — Exécution (Run)
+## Phase M5 — Exécution (Run) — Terminée
 
 Objectif : les codes bash tournent dans Docker, sorties affichées sous les bulles.
 
-- [ ] **Assemblage** : écriture des programmes des bulles du plateau courant, dans l'ordre, dans un fichier texte (marquage des bornes de chaque bulle).
-- [ ] **Image Docker** MOC : image de base + **runner** bash (lit le programme ligne par ligne en re-ouvrant le fichier — scripts auto-modifiants fiables ; recherches : le buffer de bash n'est pas fiable).
-- [ ] **Variables d'environnement** : `CAO_PROGRAMME`, `CAO_SORTIES`, `CAO_PROJET`, `CAO_BULLE_COURANTE` (mise à jour par le runner ; bouton d'affichage des noms : M1).
-- [ ] **`sorties.out`** : sorties numérotées / avec id de la bulle émettrice (modèle éprouvé : Jupyter — sorties numérotées liées à la cellule).
-- [ ] **Utilitaires de chaînage** dans l'image : `cao-ecrire-sortie "texte"` (écrit au format, id/numéro automatiques) et `cao-derniere-sortie` (renvoie la dernière sortie écrite) — la sortie d'une bulle devient l'entrée de la suivante.
-- [ ] Relire `sorties.out` et **afficher la sortie sous la bulle** émettrice dans l'app.
-- [ ] Docker absent : message propre (NF-9). Erreurs d'exécution : signalées sous la bulle.
+- [x] **Assemblage** : écriture des programmes des bulles du plateau courant, dans l'ordre, dans un fichier texte (bornes `#CAO bulle <ref> <nom>` — même les bulles sans code, pour l'ordre `cao-bulle`).
+- [x] **Image Docker** MOC : image **embarquée** dans `cao-run` (matérialisée dans `~/.cao/runner`, reconstruite à chaque Run — cache Docker), base `debian:bookworm-slim` sans dépendance externe, **runner** bash (lit le programme ligne par ligne en re-ouvrant le fichier, curseur d'octets — scripts auto-modifiants fiables).
+- [x] **Variables d'environnement** : `CAO_PROGRAMME`, `CAO_SORTIES`, `CAO_ERREURS`, `CAO_BULLES`, `CAO_PROJET`, `CAO_BULLE_COURANTE` (mise à jour par le runner ; bouton d'affichage des noms : M1).
+- [x] **`sorties.out`** : sorties numérotées `numero|ref|texte` (modèle éprouvé : Jupyter) ; `erreurs.out` : `ref|code|ligne`.
+- [x] **Utilitaires de chaînage** dans l'image : `cao-ecrire-sortie "texte"`, `cao-derniere-sortie` (la sortie d'une bulle devient l'entrée de la suivante), `cao-bulle [moi|precedente|prochaine]` (références), `cao-parametres [ref]` (paramètres d'une bulle, défaut : la courante — combiné : `cao-parametres $(cao-bulle precedente)`).
+- [x] Relire `sorties.out`/`erreurs.out` et **afficher la sortie sous la bulle** émettrice dans l'app (erreurs en rouge).
+- [x] Docker absent : message propre (NF-9). Erreurs d'exécution : signalées sous la bulle.
 
-**Critères d'acceptation** : trois bulles chaînées — la première écrit une sortie, la deuxième la récupère par `$(cao-derniere-sortie)` et en écrit une nouvelle, la troisième l'affiche ; dont une bulle dont une ligne modifie le fichier programme ; Run → codes exécutés dans l'ordre, sorties affichées sous les bulles correspondantes.
+**Critères d'acceptation** : trois bulles chaînées — la première écrit une sortie, la deuxième la récupère par `$(cao-derniere-sortie)` et en écrit une nouvelle, la troisième l'affiche ; dont une bulle dont une ligne modifie le fichier programme ; Run → codes exécutés dans l'ordre, sorties affichées sous les bulles correspondantes. — **Terminée** (tests : intégration Docker réelle — chaînage, script auto-modifiant, `cao-bulle precedente` + `cao-parametres` ; test desktop Run → sorties sous les bulles ; saut propre si Docker absent).
 
 ---
 

@@ -5,6 +5,7 @@ members = [
     "crates/cao-journal",
     "crates/cao-history",
     "crates/cao-biblio",
+    "crates/cao-run",
     "app/cao-desktop",
 ]
 
@@ -17,6 +18,7 @@ cao-model = { path = "crates/cao-model" }
 cao-journal = { path = "crates/cao-journal" }
 cao-history = { path = "crates/cao-history" }
 cao-biblio = { path = "crates/cao-biblio" }
+cao-run = { path = "crates/cao-run" }
 uuid = { version = "1", features = ["v7"] }
 thiserror = "2"
 chrono = { version = "0.4", features = ["clock"] }

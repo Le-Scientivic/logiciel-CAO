@@ -581,6 +581,7 @@ dependencies = [
  "cao-history",
  "cao-journal",
  "cao-model",
+ "cao-run",
  "chrono",
  "eframe",
  "egui",
@@ -613,6 +614,17 @@ dependencies = [
 name = "cao-model"
 version = "0.1.0"
 dependencies = [
+ "uuid",
+]
+
+[[package]]
+name = "cao-run"
+version = "0.1.0"
+dependencies = [
+ "cao-history",
+ "cao-journal",
+ "cao-model",
+ "thiserror 2.0.21",
  "uuid",
 ]
 

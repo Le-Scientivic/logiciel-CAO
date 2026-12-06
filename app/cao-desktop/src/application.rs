@@ -55,9 +55,11 @@ const MARGE_SENS: f64 = 10.0;
 /// Variables d'environnement exposées aux programmes exécutés
 /// (cdc §4.6, choix-technologiques §6.3). Le bouton de l'inspecteur
 /// les affiche à côté des éditeurs de code.
-pub const VARS_EXECUTION: [&str; 4] = [
+pub const VARS_EXECUTION: [&str; 6] = [
     "CAO_PROGRAMME",
     "CAO_SORTIES",
+    "CAO_ERREURS",
+    "CAO_BULLES",
     "CAO_PROJET",
     "CAO_BULLE_COURANTE",
 ];
@@ -209,6 +211,10 @@ pub struct Editeur {
     bibliotheque: Bibliotheque,
     /// Les noms des fonctions enregistrées (cache du volet).
     bibliotheque_noms: Vec<String>,
+    /// Les sorties du dernier Run, par bulle émettrice (cdc §4.6).
+    sorties_run: BTreeMap<Ref, Vec<String>>,
+    /// Les lignes en erreur du dernier Run, par bulle (cdc §4.6).
+    erreurs_run: BTreeMap<Ref, Vec<String>>,
     /// Demande de retour au choix du projet (traitée hors de l'emprunt).
     demande_retour: bool,
 }
@@ -236,6 +242,8 @@ impl Editeur {
             journal_visible: true,
             bibliotheque: Bibliotheque::par_defaut(),
             bibliotheque_noms: Vec::new(),
+            sorties_run: BTreeMap::new(),
+            erreurs_run: BTreeMap::new(),
             demande_retour: false,
         }
     }
@@ -385,6 +393,16 @@ impl Editeur {
                         contraintes,
                         action: self.champ_de(&reference, "action"),
                         a_code: !code_debut.trim().is_empty() || !code_fin.trim().is_empty(),
+                        sorties: self
+                            .sorties_run
+                            .get(&reference)
+                            .cloned()
+                            .unwrap_or_default(),
+                        erreurs: self
+                            .erreurs_run
+                            .get(&reference)
+                            .cloned()
+                            .unwrap_or_default(),
                     },
                     points,
                     reference,
@@ -1352,6 +1370,71 @@ impl Editeur {
         self.selection = Some(racine);
     }
 
+    /// Lance le **Run** (cdc §4.6) : assemble les programmes des
+    /// bulles du plateau courant, les exécute dans le conteneur
+    /// Docker, puis affiche les sorties et erreurs sous les bulles.
+    pub fn lancer_run(&mut self, message: &mut Option<Message>) {
+        let plateau = self.plateau();
+        let bulles = cao_run::bulles_du_plateau(&self.projet.modele, &plateau);
+        if bulles
+            .iter()
+            .all(|bulle| bulle.code_debut.trim().is_empty() && bulle.code_fin.trim().is_empty())
+        {
+            signaler(
+                message,
+                "Aucune bulle du plateau ne contient de programme.",
+                true,
+            );
+            return;
+        }
+        let dossier = self
+            .projet
+            .chemin
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(".cao-run");
+        if let Err(erreur) = cao_run::preparer(&dossier, &bulles, &self.projet.nom()) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        if let Err(erreur) = cao_run::executer(&dossier, &self.projet.nom()) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        let resultats = cao_run::lire_resultats(&dossier);
+        let mut sorties: BTreeMap<Ref, Vec<String>> = BTreeMap::new();
+        for sortie in &resultats.sorties {
+            sorties
+                .entry(sortie.reference.clone())
+                .or_default()
+                .push(format!("#{} {}", sortie.numero, sortie.texte));
+        }
+        let mut erreurs: BTreeMap<Ref, Vec<String>> = BTreeMap::new();
+        for erreur in &resultats.erreurs {
+            erreurs
+                .entry(erreur.reference.clone())
+                .or_default()
+                .push(format!("erreur {} : {}", erreur.code, erreur.ligne));
+        }
+        let nb_sorties = resultats.sorties.len();
+        let nb_erreurs = resultats.erreurs.len();
+        self.sorties_run = sorties;
+        self.erreurs_run = erreurs;
+        if nb_erreurs == 0 {
+            signaler(
+                message,
+                format!("Run terminé : {nb_sorties} sortie(s)."),
+                false,
+            );
+        } else {
+            signaler(
+                message,
+                format!("Run terminé : {nb_sorties} sortie(s), {nb_erreurs} erreur(s)."),
+                true,
+            );
+        }
+    }
+
     fn appliquer(&mut self, transaction: Transaction, message: &mut Option<Message>) {
         if let Err(erreur) = self.projet.appliquer(transaction) {
             signaler(message, erreur.to_string(), true);
@@ -1730,6 +1813,12 @@ fn afficher_barre_outils(
             let index = editeur.projet.enfants_vivants(&editeur.plateau()).len();
             let position = decale_new(index);
             editeur.traiter_evenement(EvenementTableau::Creation { position }, auteur, message);
+        }
+        // Run : les programmes des bulles du plateau tournent dans le
+        // conteneur (cdc §4.6) ; les sorties s'affichent sous les
+        // bulles.
+        if ui.button("Run").clicked() {
+            editeur.lancer_run(message);
         }
         ui.separator();
         // Outil « point de connexion » (cdc §4.2) : un clic sur le
