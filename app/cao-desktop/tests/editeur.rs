@@ -708,3 +708,92 @@ fn bibliotheque_enregistrement_insertion_et_manifeste() {
         "même référence après rejeu"
     );
 }
+
+#[test]
+fn sens_effectif_des_points_rapportes_dans_une_bulle() {
+    let mut editeur = editeur_test("sens-effectif");
+    let mut message = None;
+    let systeme = creer_bulle(&mut editeur, "Système");
+    entrer(&mut editeur, &systeme);
+
+    // Les points de la bulle regardée : une entrée à gauche, une
+    // sortie à droite (cdc §4.2).
+    editeur.choisir_outil(Outil::Point(SensPoint::Entree));
+    editeur.saisir_type_point("tension");
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (-300.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    editeur.choisir_outil(Outil::Point(SensPoint::Sortie));
+    editeur.traiter_evenement(
+        EvenementTableau::CreationPoint {
+            position: (300.0, 0.0),
+        },
+        "alice",
+        &mut message,
+    );
+    let points = editeur.points_du_plateau();
+    assert_eq!(points[0].1, SensPoint::Entree);
+    assert_eq!(points[1].1, SensPoint::Sortie);
+    let entree_systeme = points[0].0.clone();
+    let sortie_systeme = points[1].0.clone();
+
+    // Une sous-bulle avec une entrée et une sortie.
+    let moteur = creer_bulle(&mut editeur, "Moteur");
+    editeur.creer_point_pour(&moteur, "entree", "tension", "alice", &mut message);
+    editeur.creer_point_pour(&moteur, "sortie", "tension", "alice", &mut message);
+    let entree_moteur = editeur.points_de(&moteur)[0].0.clone();
+    let sortie_moteur = editeur.points_de(&moteur)[1].0.clone();
+
+    // Vu depuis l'intérieur, l'entrée de la bulle regardée est une
+    // source : le tracé part d'elle vers l'entrée de la sous-bulle.
+    editeur.choisir_outil(Outil::Cable);
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(entree_systeme.clone()),
+        "alice",
+        &mut message,
+    );
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(entree_moteur),
+        "alice",
+        &mut message,
+    );
+    assert_eq!(
+        editeur.cables_du_plateau().len(),
+        1,
+        "entrée de la bulle → entrée de la sous-bulle"
+    );
+
+    // Sa sortie est un puits : le tracé ne peut pas en partir.
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(sortie_systeme.clone()),
+        "alice",
+        &mut message,
+    );
+    assert_eq!(
+        editeur.cables_du_plateau().len(),
+        1,
+        "pas de départ sur la sortie de la bulle regardée"
+    );
+    editeur.annuler_trace();
+
+    // ... mais elle reçoit la sortie de la sous-bulle.
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(sortie_moteur),
+        "alice",
+        &mut message,
+    );
+    editeur.traiter_evenement(
+        EvenementTableau::ClicPoint(sortie_systeme),
+        "alice",
+        &mut message,
+    );
+    assert_eq!(
+        editeur.cables_du_plateau().len(),
+        2,
+        "sortie de la sous-bulle → sortie de la bulle"
+    );
+}

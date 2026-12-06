@@ -84,12 +84,18 @@ Objectif : remplacer l'ancien outil « connecter » par le tracé de traits rout
 Objectif : des bulles réutilisables entre projets, en fonctions avec dépendances.
 
 - [x] Volet **bibliothèque** (niveau application : dossier `~/.cao/bibliotheque/`).
-- [x] **Enregistrer** une bulle : paramètres de base + nouveaux paramètres + code début/fin + points (entrées = paramètres, sorties = retours) + sous-bulles. Version incrémentée au ré-enregistrement.
+- [x] **Enregistrer** une bulle : paramètres de base + nouveaux paramètres + code début/fin + points (entrées = paramètres, sorties = retours) + sous-bulles + **câbles du plateau** (adresses : index du point / de la sous-bulle ; nœuds et segments courbés recréés à l'insertion). Version incrémentée au ré-enregistrement.
 - [x] Représentation **fonction** : nom, paramètres, retours, assemblage (séquence d'appels de fonctions bibliothèque + opérations de base) ; sous-bulles insérées sauvées comme appels (marqueurs `~fonction`/`~version`).
 - [x] **Dépendances** : import dans le projet des composants utilisés ; fermeture transitive dans le manifeste `bibliotheque.json` ; cycles refusés.
 - [x] **Insérer** depuis le volet : instancie la structure complète dans le projet par les actions du journal (la bibliothèque n'entre jamais dans le journal).
 
-**Critères d'acceptation** : enregistrer une bulle à 2 niveaux qui en utilise une autre de la bibliothèque ; l'insérer dans un second projet ; le second projet importe les deux dépendances transitives. — **Terminée** (tests : roundtrip version, extraction + dépendances, instanciation/rejeu, cycle refusé, enregistrement/insertion/manifeste desktop).
+**Critères d'acceptation** : enregistrer une bulle à 2 niveaux qui en utilise une autre de la bibliothèque ; l'insérer dans un second projet ; le second projet importe les deux dépendances transitives. — **Terminée** (tests : roundtrip version, extraction + dépendances, instanciation/rejeu, cycle refusé, enregistrement/insertion/manifeste desktop, câbles extraits et réinstanciés).
+
+### Corrections post-M4 (retours d'utilisation)
+
+- [x] **Câbles dans la bibliothèque** : les câbles du plateau d'une bulle enregistrée suivent la fonction (ils étaient perdus à l'insertion).
+- [x] **Sens effectif des points rapportés** (amende M2/M3) : depuis l'intérieur d'une bulle, son entrée est une source et sa sortie un puits — l'entrée de la bulle regardée alimente les entrées des sous-bulles (le cœur valide le sens effectif au rejeu ; l'environnement garde la convention A0).
+- [x] **Projets récents** : la page d'accueil liste les dix derniers journaux ouverts ou créés (`~/.cao/projets_recents.json`), les projets disparus sont oubliés.
 
 ## Phase M5 — Exécution (Run)
 

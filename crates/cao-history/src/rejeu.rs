@@ -265,12 +265,19 @@ pub fn appliquer(modele: &mut Modele, action: &Action) -> Result<(), String> {
             }
             let point_sortie = point_connexion_vivant(modele, sortie)?;
             let point_entree = point_connexion_vivant(modele, entree)?;
-            if point_sortie.sens != "sortie" {
+            // Sens **effectif** (cdc §4.2) : vu depuis l'intérieur
+            // d'une bulle, l'entrée de la bulle est une source (c'est
+            // la sortie de ce qui la relie) et sa sortie un puits.
+            // Les points de la bulle porteuse sont donc inversés ;
+            // les pastilles des bulles du plateau et les points de
+            // l'environnement (convention A0 : une sortie de
+            // l'environnement alimente le système) gardent leur sens.
+            if sens_effectif(point_sortie, &porte.type_objet, proprietaire) != "sortie" {
                 return Err(format!(
                     "le départ d'un câble est une sortie, pas : {sortie}"
                 ));
             }
-            if point_entree.sens != "entree" {
+            if sens_effectif(point_entree, &porte.type_objet, proprietaire) != "entree" {
                 return Err(format!(
                     "l'arrivée d'un câble est une entrée, pas : {entree}"
                 ));
@@ -669,6 +676,27 @@ fn point_connexion_vivant<'a>(
         .get(reference)
         .filter(|_| modele.objet_vivant(reference).is_some())
         .ok_or_else(|| format!("point de connexion introuvable ou supprimé : {reference}"))
+}
+
+/// Le sens effectif d'un point pour un câble vivant sur `proprietaire`
+/// (cdc §4.2) : les points de la bulle porteuse sont inversés — depuis
+/// l'intérieur, l'entrée de la bulle est la sortie de ce qui la
+/// relie — ; les autres points gardent leur sens (l'environnement
+/// suit la convention A0 : sa sortie alimente le système).
+fn sens_effectif<'a>(
+    point: &'a PointConnexion,
+    type_porte: &TypeObjet,
+    proprietaire: &Ref,
+) -> &'a str {
+    if *type_porte == TypeObjet::BulleA0 && point.bulle == *proprietaire {
+        if point.sens == "sortie" {
+            "entree"
+        } else {
+            "sortie"
+        }
+    } else {
+        point.sens.as_str()
+    }
 }
 
 /// Le câble vivant correspondant à la référence.

@@ -45,6 +45,37 @@ pub struct PointBiblio {
     pub position: (f64, f64),
 }
 
+/// L'adresse d'un point dans une fonction enregistrée : un point de
+/// la bulle racine (`bulle` à `None`), ou le `point`-ième point de la
+/// `bulle`-ième sous-bulle (cdc §4.5). Les points sont numérotés dans
+/// l'ordre du journal — le même ordre à l'extraction et à
+/// l'instanciation.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AdressePoint {
+    /// L'index de la sous-bulle porteuse, `None` = la bulle racine.
+    pub bulle: Option<usize>,
+    /// L'index du point chez sa bulle porteuse.
+    pub point: usize,
+}
+
+/// Un câble enregistré dans une fonction (cdc §4.5) : le tracé entre
+/// deux points du plateau de la bulle, avec ses nœuds et ses segments
+/// courbés. Le point de `sortie` est la **source effective** (sens
+/// effectif vu depuis l'intérieur, cdc §4.2), l'`entree` le puits.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CableBiblio {
+    /// Le point de départ (source effective).
+    pub sortie: AdressePoint,
+    /// Le point d'arrivée (puits effectif).
+    pub entree: AdressePoint,
+    /// Les nœuds intermédiaires, dans l'ordre du tracé.
+    #[serde(default)]
+    pub noeuds: Vec<(f64, f64)>,
+    /// Les segments courbés, par index (`0..=noeuds.len()`).
+    #[serde(default)]
+    pub courbes: Vec<usize>,
+}
+
 /// Une bulle enregistrée : structure **littérale** (champs, codes,
 /// points, sous-bulles), ou **appel** à une autre fonction de
 /// bibliothèque (`fonction` renseigné) — une dépendance dont la
@@ -73,6 +104,10 @@ pub struct BulleBiblio {
     /// bibliothèque).
     #[serde(default)]
     pub contenu: Vec<BulleBiblio>,
+    /// Câbles du plateau de la bulle (entre ses points et les points
+    /// de ses sous-bulles).
+    #[serde(default)]
+    pub cables: Vec<CableBiblio>,
 }
 
 /// Une fonction de bibliothèque : la bulle enregistrée (cdc §4.5).
@@ -100,6 +135,9 @@ pub struct FonctionBiblio {
     /// Sous-bulles : littérales ou appels (dépendances).
     #[serde(default)]
     pub contenu: Vec<BulleBiblio>,
+    /// Câbles du plateau de la bulle enregistrée.
+    #[serde(default)]
+    pub cables: Vec<CableBiblio>,
 }
 
 fn version_defaut() -> u64 {
@@ -304,6 +342,7 @@ mod tests {
                 type_point: "tension".into(),
                 position: (-250.0, 0.0),
             }],
+            cables: Vec::new(),
             contenu: vec![BulleBiblio {
                 fonction: None,
                 position: (0.0, 0.0),
@@ -312,6 +351,7 @@ mod tests {
                 code_fin: String::new(),
                 points: Vec::new(),
                 contenu: Vec::new(),
+                cables: Vec::new(),
             }],
         }
     }

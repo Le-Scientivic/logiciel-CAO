@@ -5,6 +5,7 @@ use cao_biblio::{
     extraire, fermeture, instancier, Bibliotheque, BulleBiblio, ErreurBiblio, FonctionBiblio,
     PointBiblio, CHAMP_FONCTION,
 };
+
 use cao_history::{rejouer, Transaction};
 use cao_model::{Ref, TypeObjet};
 use std::collections::BTreeMap;
@@ -39,6 +40,7 @@ fn bulle_litterale(position: (f64, f64)) -> BulleBiblio {
         code_debut: String::new(),
         code_fin: String::new(),
         points: Vec::new(),
+        cables: Vec::new(),
         contenu: Vec::new(),
     }
 }
@@ -144,6 +146,7 @@ fn instanciation_genere_les_actions_et_se_rejoue() {
                 type_point: "tension".into(),
                 position: (-250.0, 0.0),
             }],
+            cables: Vec::new(),
             contenu: vec![bulle_litterale((100.0, 50.0))],
         })
         .expect("enregistrement");
@@ -215,6 +218,7 @@ fn dependances_transitives_et_imports() {
             code_debut: String::new(),
             code_fin: String::new(),
             points: Vec::new(),
+            cables: Vec::new(),
             contenu: Vec::new(),
         })
         .expect("capteur");
@@ -226,6 +230,7 @@ fn dependances_transitives_et_imports() {
             code_debut: String::new(),
             code_fin: String::new(),
             points: Vec::new(),
+            cables: Vec::new(),
             contenu: vec![BulleBiblio {
                 fonction: Some("capteur".into()),
                 position: (0.0, 0.0),
@@ -233,6 +238,7 @@ fn dependances_transitives_et_imports() {
                 code_debut: String::new(),
                 code_fin: String::new(),
                 points: Vec::new(),
+                cables: Vec::new(),
                 contenu: Vec::new(),
             }],
         })
@@ -245,6 +251,7 @@ fn dependances_transitives_et_imports() {
             code_debut: String::new(),
             code_fin: String::new(),
             points: Vec::new(),
+            cables: Vec::new(),
             contenu: vec![BulleBiblio {
                 fonction: Some("module".into()),
                 position: (10.0, 0.0),
@@ -252,6 +259,7 @@ fn dependances_transitives_et_imports() {
                 code_debut: String::new(),
                 code_fin: String::new(),
                 points: Vec::new(),
+                cables: Vec::new(),
                 contenu: Vec::new(),
             }],
         })
@@ -326,6 +334,7 @@ fn dependance_cyclique_refusee() {
                 code_debut: String::new(),
                 code_fin: String::new(),
                 points: Vec::new(),
+                cables: Vec::new(),
                 contenu: vec![BulleBiblio {
                     fonction: Some(dep.into()),
                     position: (0.0, 0.0),
@@ -333,6 +342,7 @@ fn dependance_cyclique_refusee() {
                     code_debut: String::new(),
                     code_fin: String::new(),
                     points: Vec::new(),
+                    cables: Vec::new(),
                     contenu: Vec::new(),
                 }],
             })
@@ -343,4 +353,105 @@ fn dependance_cyclique_refusee() {
     let erreur =
         instancier(&mut transaction, &biblio, "a", &projet, (0.0, 0.0)).expect_err("cycle refusé");
     assert!(matches!(erreur, ErreurBiblio::Cycle(_)));
+}
+
+#[test]
+fn cables_extraits_et_reinstancies() {
+    // Une bulle « Pompe » : une entrée, deux sous-bulles A (sortie
+    // tension) et B (entrée tension), reliées par un câble avec nœud
+    // et segment courbé, plus un câble depuis l'entrée de Pompe vers
+    // B (sens effectif inversé, cdc §4.2).
+    let mut transaction = Transaction::nouvelle("alice", &Default::default());
+    let projet = transaction
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("projet");
+    let pompe = transaction
+        .creer_objet(&projet, TypeObjet::BulleA0)
+        .expect("bulle");
+    transaction.renommer_objet(&pompe, "Pompe").expect("nom");
+    let entree_pompe = transaction
+        .creer_point_connexion(&pompe, "entree", "tension")
+        .expect("entrée de Pompe");
+    let bulle_a = transaction
+        .creer_objet(&pompe, TypeObjet::BulleA0)
+        .expect("sous-bulle A");
+    let sortie_a = transaction
+        .creer_point_connexion(&bulle_a, "sortie", "tension")
+        .expect("sortie de A");
+    let bulle_b = transaction
+        .creer_objet(&pompe, TypeObjet::BulleA0)
+        .expect("sous-bulle B");
+    let entree_b = transaction
+        .creer_point_connexion(&bulle_b, "entree", "tension")
+        .expect("entrée de B");
+    let cable_ab = transaction
+        .creer_cable(&pompe, &sortie_a, &entree_b)
+        .expect("câble A→B");
+    transaction
+        .ajouter_noeud(&cable_ab, 30.0, 40.0)
+        .expect("nœud");
+    transaction
+        .definir_type_segment(&cable_ab, 0, "courbe")
+        .expect("segment courbé");
+    transaction
+        .creer_cable(&pompe, &entree_pompe, &entree_b)
+        .expect("câble entrée de Pompe → B");
+
+    let modele = rejoue(&transaction);
+    let fonction = extraire(&modele, &pompe).expect("extraction");
+    assert_eq!(fonction.cables.len(), 2, "les câbles suivent la fonction");
+    // Adresses : le câble A→B relie le point 0 de la sous-bulle 0 au
+    // point 0 de la sous-bulle 1 ; celui de Pompe part du point 0 de
+    // la racine.
+    let cable_ab = fonction
+        .cables
+        .iter()
+        .find(|c| c.sortie.bulle == Some(0))
+        .expect("câble A→B");
+    assert_eq!(cable_ab.sortie.point, 0);
+    assert_eq!(cable_ab.entree.bulle, Some(1));
+    assert_eq!(cable_ab.entree.point, 0);
+    assert_eq!(cable_ab.noeuds, vec![(30.0, 40.0)]);
+    assert_eq!(cable_ab.courbes, vec![0]);
+    let cable_pompe = fonction
+        .cables
+        .iter()
+        .find(|c| c.sortie.bulle.is_none())
+        .expect("câble entrée de Pompe → B");
+    assert_eq!(cable_pompe.sortie.point, 0);
+    assert_eq!(cable_pompe.entree.bulle, Some(1));
+
+    // Enregistrement puis insertion : les câbles sont recréés.
+    let dossier = dossier_test("cables");
+    let biblio = Bibliotheque::ouvrir(&dossier);
+    biblio.enregistrer(&fonction).expect("enregistrement");
+    let mut transaction_2 = Transaction::nouvelle("bob", &Default::default());
+    let projet_2 = transaction_2
+        .creer_objet(&Ref::racine(), TypeObjet::Conteneur)
+        .expect("projet 2");
+    let racine =
+        instancier(&mut transaction_2, &biblio, "Pompe", &projet_2, (0.0, 0.0)).expect("insertion");
+    let modele_2 = rejoue(&transaction_2);
+    let cables: Vec<_> = modele_2
+        .cables
+        .iter()
+        .filter(|(reference, _)| {
+            modele_2.objet_vivant(reference).is_some()
+                && modele_2
+                    .objets
+                    .get(reference)
+                    .and_then(|objet| objet.parent.as_ref())
+                    == Some(&racine)
+        })
+        .collect();
+    assert_eq!(cables.len(), 2, "les deux câbles vivent sur la bulle");
+    // Le nœud et le segment courbé suivent.
+    let cable_noeud = cables
+        .iter()
+        .find(|(_, cable)| !cable.noeuds.is_empty())
+        .expect("câble avec nœud");
+    assert_eq!(
+        cable_noeud.1.types_segments.get(&0).map(String::as_str),
+        Some("courbe")
+    );
 }

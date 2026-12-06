@@ -421,3 +421,62 @@ fn rejeu_de_cent_mille_actions() {
         duree
     );
 }
+
+/// Le sens **effectif** des points de la bulle porteuse est inversé
+/// (cdc §4.2) : depuis l'intérieur, l'entrée de la bulle est une
+/// source, sa sortie un puits. Les points de l'environnement gardent
+/// leur sens (convention A0).
+#[test]
+fn sens_effectif_des_points_de_la_bulle_porteuse() {
+    // Depuis l'intérieur de la bulle b : son entrée pi alimente
+    // l'entrée ci de la sous-bulle c, et la sortie po de c se déverse
+    // dans la sortie de b.
+    let texte = concat!(
+        "fmlog v1\n",
+        "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+        "alice@2025-01-01T00:00:01Z creerObjet(p)(\"bulleA0\"):(b);\n",
+        "alice@2025-01-01T00:00:02Z creerPointConnexion(b)(\"entree\")(\"tension\"):(pi);\n",
+        "alice@2025-01-01T00:00:03Z creerPointConnexion(b)(\"sortie\")(\"tension\"):(po);\n",
+        "alice@2025-01-01T00:00:04Z creerObjet(b)(\"bulleA0\"):(c);\n",
+        "alice@2025-01-01T00:00:05Z creerPointConnexion(c)(\"entree\")(\"tension\"):(ci);\n",
+        "alice@2025-01-01T00:00:06Z creerPointConnexion(c)(\"sortie\")(\"tension\"):(co);\n",
+        "alice@2025-01-01T00:00:07Z creerCable(b)(pi)(ci):(k1);\n",
+        "alice@2025-01-01T00:00:08Z creerCable(b)(co)(po):(k2);\n",
+    );
+    let modele = rejouer(&journal(texte)).expect("sens effectif accepté");
+    assert_eq!(modele.cables.len(), 2);
+    assert_eq!(
+        modele
+            .cables
+            .get(&reference("k1"))
+            .map(|c| c.sortie.clone()),
+        Some(reference("pi")),
+        "l'entrée de la bulle est une source depuis l'intérieur"
+    );
+    assert_eq!(
+        modele
+            .cables
+            .get(&reference("k2"))
+            .map(|c| c.entree.clone()),
+        Some(reference("po")),
+        "la sortie de la bulle est un puits depuis l'intérieur"
+    );
+
+    // Sans inversion : l'entrée de b ne peut pas être une arrivée, ni
+    // sa sortie un départ.
+    let texte_refuse = concat!(
+        "fmlog v1\n",
+        "alice@2025-01-01T00:00:00Z creerObjet(racine)(\"conteneur\"):(p);\n",
+        "alice@2025-01-01T00:00:01Z creerObjet(p)(\"bulleA0\"):(b);\n",
+        "alice@2025-01-01T00:00:02Z creerPointConnexion(b)(\"entree\")(\"tension\"):(pi);\n",
+        "alice@2025-01-01T00:00:03Z creerPointConnexion(b)(\"sortie\")(\"tension\"):(po);\n",
+        "alice@2025-01-01T00:00:04Z creerCable(b)(po)(pi):(k);\n",
+    );
+    let erreur = rejouer(&journal(texte_refuse)).expect_err("inversion obligatoire");
+    assert!(
+        erreur
+            .to_string()
+            .contains("le départ d'un câble est une sortie"),
+        "message inattendu : {erreur}"
+    );
+}

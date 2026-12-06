@@ -162,7 +162,8 @@ Actions nécessaires au MOC (points de connexion, câbles routables, code bash).
 | `deplacerNoeud` | `deplacerNoeud(refNoeud)(x)(y):()` | Déplace un nœud intermédiaire |
 | `definirTypeSegment` | `definirTypeSegment(refCable)(index)("droit"\|"courbe"):()` | Bascule le type du segment n°`index` (entre les points `index` et `index+1` du chemin, `0..=noeuds`) |
 
-- Règles de rejeu : `creerCable` exige deux points de connexion vivants de sens opposés (sortie → entrée) et de **même type**, la paire n'étant pas déjà reliée ; les nœuds (type `noeudCable`) appartiennent au câble (supprimés en cascade avec lui) ; l'index de segment est valide.
+- Règles de rejeu : `creerCable` exige deux points de connexion vivants **de sens effectifs opposés** et de **même type**, la paire n'étant pas déjà reliée ; les nœuds (type `noeudCable`) appartiennent au câble (supprimés en cascade avec lui) ; l'index de segment est valide.
+- **Sens effectif** (cdc §4.2) : les points de la **bulle porteuse** du câble sont inversés — depuis l'intérieur, l'entrée de la bulle est une source (la sortie de ce qui la relie), sa sortie un puits. Les points des sous-bulles du plateau et ceux de l'**environnement** (convention A0 : sa sortie alimente le système) gardent leur sens brut. Le départ du câble est la source effective, l'arrivée le puits effectif.
 - Interprétation géométrique (affichage) : segment `droit` = ligne droite ; `courbe` = spline **tangente au segment adjacent** à chaque nœud partagé ; une extrémité étant un point de connexion, la tangence y est **horizontale**. Les positions des nœuds vivent dans la carte des positions (`deplacerObjet`/`deplacerNoeud`).
 
 ### 7.3 Champs MOC

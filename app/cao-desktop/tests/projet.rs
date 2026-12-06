@@ -141,3 +141,39 @@ fn ouverture_refuse_un_journal_sans_racine() {
     assert!(matches!(erreur, ErreurProjet::SansRacine));
     let _ = Path::new(&chemin).exists();
 }
+
+#[test]
+fn projets_recents_persistent_et_oublient_les_disparus() {
+    use cao_desktop::application::ProjetsRecents;
+
+    let dossier = dossier_test("recents");
+    let fichier = dossier.join("projets_recents.json");
+    let p1 = dossier.join("alpha");
+    let p2 = dossier.join("beta");
+    std::fs::create_dir_all(&p1).expect("dossier alpha");
+    std::fs::create_dir_all(&p2).expect("dossier beta");
+    Projet::nouveau(&p1, "alice").expect("projet alpha");
+    Projet::nouveau(&p2, "alice").expect("projet beta");
+    let journal_1 = p1.join(FICHIER_JOURNAL);
+    let journal_2 = p2.join(FICHIER_JOURNAL);
+
+    let mut recents = ProjetsRecents::ouvrir(&fichier);
+    assert!(recents.liste().is_empty(), "liste vide au départ");
+    recents.noter(&journal_1);
+    recents.noter(&journal_2);
+    assert_eq!(recents.liste()[0], journal_2, "le plus récent en tête");
+
+    // La liste persiste entre deux lancements de l'application.
+    let relus = ProjetsRecents::ouvrir(&fichier);
+    assert_eq!(relus.liste().len(), 2);
+    assert_eq!(relus.liste()[0], journal_2, "l'ordre est conservé");
+
+    // Un projet disparu est oublié au chargement ; un doublon ne
+    // compte pas deux fois.
+    let mut recents = ProjetsRecents::ouvrir(&fichier);
+    recents.noter(&journal_1);
+    assert_eq!(recents.liste().len(), 2, "noter remonte sans dupliquer");
+    std::fs::remove_dir_all(&p2).expect("suppression de beta");
+    let relus = ProjetsRecents::ouvrir(&fichier);
+    assert_eq!(relus.liste(), &[journal_1], "beta disparu est oublié");
+}

@@ -16,7 +16,7 @@ use cao_history::Transaction;
 use cao_model::{Ref, TypeObjet};
 use egui::Vec2;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Champs A0 de base, éditables dans l'inspecteur (cdc §4.1).
@@ -91,7 +91,81 @@ pub struct Application {
     ecran: Ecran,
     auteur: String,
     message: Option<Message>,
+    /// Les projets récemment ouverts (page d'accueil).
+    recents: ProjetsRecents,
 }
+
+/// La liste des projets récents, persistée en JSON (au plus dix
+/// chemins de journaux, le plus récent en tête ; les projets
+/// disparus sont oubliés au chargement).
+pub struct ProjetsRecents {
+    /// Le fichier de persistance.
+    chemin: PathBuf,
+    /// Les chemins des journaux, du plus récent au plus ancien.
+    liste: Vec<PathBuf>,
+}
+
+impl ProjetsRecents {
+    /// La liste par défaut : `~/.cao/projets_recents.json`.
+    pub fn par_defaut() -> Self {
+        let domicile = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        Self::ouvrir(
+            &Path::new(&domicile)
+                .join(".cao")
+                .join("projets_recents.json"),
+        )
+    }
+
+    /// Ouvre (ou crée) la liste dans un fichier.
+    pub fn ouvrir(chemin: &Path) -> Self {
+        let liste = std::fs::read_to_string(chemin)
+            .ok()
+            .and_then(|texte| serde_json::from_str::<Vec<String>>(&texte).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(PathBuf::from)
+            .filter(|journal| journal.exists())
+            .collect();
+        Self {
+            chemin: chemin.to_path_buf(),
+            liste,
+        }
+    }
+
+    /// Les chemins des journaux récents, du plus récent au plus
+    /// ancien.
+    pub fn liste(&self) -> &[PathBuf] {
+        &self.liste
+    }
+
+    /// Note un projet fraîchement ouvert ou créé (son journal) : il
+    /// passe en tête, la liste est persistée.
+    pub fn noter(&mut self, journal: &Path) {
+        self.liste.retain(|chemin| chemin != journal);
+        self.liste.insert(0, journal.to_path_buf());
+        self.liste.truncate(NB_RECENTS_MAX);
+        self.enregistrer();
+    }
+
+    /// Écrit la liste sur disque (silencieux : la liste est un
+    /// confort, pas une donnée de projet).
+    fn enregistrer(&self) {
+        if let Some(dossier) = self.chemin.parent() {
+            let _ = std::fs::create_dir_all(dossier);
+        }
+        let chemins: Vec<String> = self
+            .liste
+            .iter()
+            .map(|chemin| chemin.display().to_string())
+            .collect();
+        if let Ok(texte) = serde_json::to_string_pretty(&chemins) {
+            let _ = std::fs::write(&self.chemin, texte);
+        }
+    }
+}
+
+/// Le nombre maximal de projets récents conservés.
+const NB_RECENTS_MAX: usize = 10;
 
 enum Ecran {
     /// Choix du projet (écran de départ : un seul type de projet).
@@ -825,6 +899,31 @@ impl Editeur {
         }
     }
 
+    /// Le sens **effectif** d'un point sur le plateau courant (cdc
+    /// §4.2) : vu depuis l'intérieur d'une bulle, l'entrée de la bulle
+    /// est une source (la sortie de ce qui la relie) et sa sortie un
+    /// puits — les points de la bulle regardée sont inversés. Les
+    /// pastilles des bulles du plateau et les points de
+    /// l'environnement (convention A0 : sa sortie alimente le système)
+    /// gardent leur sens. Le cœur applique la même règle au rejeu.
+    fn sens_effectif(&self, connexion: &cao_history::PointConnexion) -> String {
+        let proprietaire = self.proprietaire_points();
+        let porte_bulle = self
+            .projet
+            .modele
+            .objet_vivant(&proprietaire)
+            .is_some_and(|objet| objet.type_objet == TypeObjet::BulleA0);
+        if porte_bulle && connexion.bulle == proprietaire {
+            if connexion.sens == "sortie" {
+                "entree".to_string()
+            } else {
+                "sortie".to_string()
+            }
+        } else {
+            connexion.sens.clone()
+        }
+    }
+
     /// Un clic de l'outil câble sur un point (cdc §4.3) : départ sur
     /// une sortie, nœuds sur le fond, arrivée sur une entrée du même
     /// type.
@@ -839,9 +938,15 @@ impl Editeur {
         else {
             return;
         };
+        // Sens **effectif** (cdc §4.2) : les points de la bulle
+        // regardée sont inversés — depuis l'intérieur, son entrée est
+        // une source, sa sortie un puits — ; les pastilles des bulles
+        // du plateau et les points de l'environnement gardent leur
+        // sens (le cœur applique la même règle au rejeu).
+        let sens = self.sens_effectif(&connexion);
         match self.trace.take() {
             None => {
-                if connexion.sens != "sortie" {
+                if sens != "sortie" {
                     signaler(
                         message,
                         "Le tracé d'un câble part d'un point de sortie.",
@@ -859,7 +964,7 @@ impl Editeur {
                     self.trace = Some(trace);
                     return;
                 }
-                if connexion.sens != "entree" {
+                if sens != "entree" {
                     signaler(message, "Le tracé se termine sur un point d'entrée.", true);
                     self.trace = Some(trace);
                     return;
@@ -1270,6 +1375,7 @@ impl Application {
             ecran: Ecran::ChoixProjet,
             auteur,
             message: None,
+            recents: ProjetsRecents::par_defaut(),
         }
     }
 
@@ -1279,10 +1385,11 @@ impl Application {
             ecran,
             auteur,
             message,
+            recents,
         } = self;
 
         match ecran {
-            Ecran::ChoixProjet => afficher_choix_projet(ui, ecran, auteur, message),
+            Ecran::ChoixProjet => afficher_choix_projet(ui, ecran, auteur, message, recents),
             Ecran::Editeur(editeur) => afficher_editeur(ui, editeur, auteur, message),
         }
 
@@ -1338,6 +1445,7 @@ fn afficher_choix_projet(
     ecran: &mut Ecran,
     auteur: &mut String,
     message: &mut Option<Message>,
+    recents: &mut ProjetsRecents,
 ) {
     egui::CentralPanel::default().show(ui, |ui| {
         ui.add_space(28.0);
@@ -1352,19 +1460,50 @@ fn afficher_choix_projet(
         ui.horizontal(|ui| {
             if ui.button("Nouveau projet…").clicked() {
                 match demander_dossier_nouveau(auteur) {
-                    Ok(Some(projet)) => *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet))),
+                    Ok(Some(projet)) => {
+                        recents.noter(&projet.chemin);
+                        *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet)));
+                    }
                     Ok(None) => {}
                     Err(erreur) => signaler(message, erreur.to_string(), true),
                 }
             }
             if ui.button("Ouvrir un projet…").clicked() {
                 match demander_fichier_ouvert() {
-                    Ok(Some(projet)) => *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet))),
+                    Ok(Some(projet)) => {
+                        recents.noter(&projet.chemin);
+                        *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet)));
+                    }
                     Ok(None) => {}
                     Err(erreur) => signaler(message, erreur.to_string(), true),
                 }
             }
         });
+        ui.add_space(18.0);
+        ui.heading("Projets récents");
+        if recents.liste().is_empty() {
+            ui.small("(aucun pour l'instant)");
+        }
+        let chemins = recents.liste().to_vec();
+        for chemin in chemins {
+            let nom = chemin
+                .parent()
+                .and_then(Path::file_name)
+                .map(|nom| nom.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "projet".to_string());
+            ui.horizontal(|ui| {
+                if ui.button(format!("Ouvrir « {nom} »")).clicked() {
+                    match Projet::ouvrir(&chemin) {
+                        Ok(projet) => {
+                            recents.noter(&projet.chemin);
+                            *ecran = Ecran::Editeur(Box::new(Editeur::nouveau(projet)));
+                        }
+                        Err(erreur) => signaler(message, erreur.to_string(), true),
+                    }
+                }
+                ui.small(chemin.display().to_string());
+            });
+        }
     });
 }
 
