@@ -77,27 +77,12 @@ pub struct UtilitaireExecution {
 
 /// Programmes utilitaires de l'image du Run (cdc §4.6), affichés en
 /// menus dépliants dans l'inspecteur.
-pub const UTILITAIRES_EXECUTION: [UtilitaireExecution; 4] = [
-    UtilitaireExecution {
-        nom: "cao-ecrire-sortie",
-        appels: &[
-            (
-                "cao-ecrire-sortie \"info\"",
-                "affiche l'info sous la bulle lors du Run",
-            ),
-            (
-                "cao-ecrire-sortie \"valeur\" <sortie>",
-                "affiche l'info et transmet la valeur par le point de sortie nommé",
-            ),
-        ],
-    },
-    UtilitaireExecution {
-        nom: "cao-entree",
-        appels: &[(
-            "cao-entree <entree>",
-            "renvoie la valeur reçue sur le point d'entrée nommé (via le câble)",
-        )],
-    },
+/// Programmes utilitaires de l'image du Run (cdc §4.6) dont les
+/// formes d'appel sont **fixes**, affichés en menus dépliants dans
+/// l'inspecteur. `cao-ecrire-sortie` et `cao-entree` ont des formes
+/// **par point existant** de la bulle sélectionnée
+/// ([`Editeur::appels_ecrire_sortie`], [`Editeur::appels_entree`]).
+pub const UTILITAIRES_EXECUTION: [UtilitaireExecution; 2] = [
     UtilitaireExecution {
         nom: "cao-bulle",
         appels: &[
@@ -572,6 +557,40 @@ impl Editeur {
                         SensPoint::Entree
                     },
                     self.champ_de(&reference, "typePoint"),
+                )
+            })
+            .collect()
+    }
+
+    /// Les formes d'appel de `cao-ecrire-sortie` pour une bulle
+    /// (cdc §4.6) : l'info seule, puis **une par point de sortie
+    /// existant** — l'utilisateur copie celle qu'il veut.
+    pub fn appels_ecrire_sortie(&self, reference: &Ref) -> Vec<(String, &'static str)> {
+        let mut appels = vec![(
+            "cao-ecrire-sortie \"info\"".to_string(),
+            "affiche l'info sous la bulle lors du Run",
+        )];
+        for (_, sens, type_point) in self.points_de(reference) {
+            if sens == SensPoint::Sortie {
+                appels.push((
+                    format!("cao-ecrire-sortie \"valeur\" {type_point}"),
+                    "affiche l'info et transmet par cette sortie",
+                ));
+            }
+        }
+        appels
+    }
+
+    /// Les formes d'appel de `cao-entree` pour une bulle (cdc §4.6) :
+    /// **une par point d'entrée existant**.
+    pub fn appels_entree(&self, reference: &Ref) -> Vec<(String, &'static str)> {
+        self.points_de(reference)
+            .into_iter()
+            .filter(|(_, sens, _)| *sens == SensPoint::Entree)
+            .map(|(_, _, type_point)| {
+                (
+                    format!("cao-entree {type_point}"),
+                    "valeur reçue sur cette entrée (via le câble)",
                 )
             })
             .collect()
@@ -2202,8 +2221,10 @@ fn afficher_inspecteur(
     }
 
     // Variables d'environnement et programmes utilitaires du Run
-    // (cdc §4.6) : un bouton les affiche, les utilitaires en menus
-    // dépliants (une entrée par forme d'appel).
+    // (cdc §4.6) : un bouton les affiche ; les utilitaires sont en
+    // menus dépliants, une entrée cliquable par forme d'appel (copie
+    // dans le presse-papiers) — pour cao-ecrire-sortie et cao-entree,
+    // une entrée par point existant de la bulle sélectionnée.
     if ui.button("Variables d'exécution").clicked() {
         editeur.vars_visibles = !editeur.vars_visibles;
     }
@@ -2214,16 +2235,31 @@ fn afficher_inspecteur(
         }
         ui.small("Exposées par le Run aux programmes, dans le conteneur.");
         ui.add_space(6.0);
-        ui.label("Programmes utilitaires de l'image :");
+        ui.label("Programmes utilitaires de l'image (clic : copier) :");
+        egui::CollapsingHeader::new("cao-ecrire-sortie")
+            .default_open(false)
+            .show(ui, |ui| {
+                for (appel, description) in editeur.appels_ecrire_sortie(&reference) {
+                    appel_copiable(ui, message, &appel, description);
+                }
+            });
+        egui::CollapsingHeader::new("cao-entree")
+            .default_open(false)
+            .show(ui, |ui| {
+                let appels = editeur.appels_entree(&reference);
+                if appels.is_empty() {
+                    ui.small("(aucune entrée sur cette bulle)");
+                }
+                for (appel, description) in appels {
+                    appel_copiable(ui, message, &appel, description);
+                }
+            });
         for utilitaire in &UTILITAIRES_EXECUTION {
             egui::CollapsingHeader::new(utilitaire.nom)
                 .default_open(false)
                 .show(ui, |ui| {
                     for (appel, description) in utilitaire.appels {
-                        ui.horizontal(|ui| {
-                            ui.monospace(*appel);
-                            ui.small(*description);
-                        });
+                        appel_copiable(ui, message, appel, description);
                     }
                 });
         }
@@ -2239,6 +2275,31 @@ fn afficher_inspecteur(
     if ui.button("Enregistrer dans la bibliothèque").clicked() {
         editeur.enregistrer_dans_bibliotheque(message);
     }
+}
+
+/// Une forme d'appel d'un utilitaire du Run (cdc §4.6) : l'appel en
+/// monospace, cliquable — le clic **copie l'appel dans le
+/// presse-papiers** pour le coller dans l'éditeur de code.
+fn appel_copiable(
+    ui: &mut egui::Ui,
+    message: &mut Option<Message>,
+    appel: &str,
+    description: &str,
+) {
+    ui.horizontal(|ui| {
+        if ui
+            .add(egui::Button::new(egui::RichText::new(appel).monospace()).small())
+            .clicked()
+        {
+            ui.ctx().copy_text(appel.to_string());
+            signaler(
+                message,
+                format!("« {appel} » copié dans le presse-papiers."),
+                false,
+            );
+        }
+        ui.small(description);
+    });
 }
 
 /// Inspecteur d'un point de connexion (cdc §4.2) : sens, type,

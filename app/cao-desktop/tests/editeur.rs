@@ -62,9 +62,10 @@ fn vars_execution_sont_les_huit_de_la_doc() {
     assert!(VARS_EXECUTION.contains(&"CAO_BULLES"));
     assert!(VARS_EXECUTION.contains(&"CAO_PROJET"));
     assert!(VARS_EXECUTION.contains(&"CAO_BULLE_COURANTE"));
-    // Les programmes utilitaires de l'image (cdc §4.6) sont aussi
-    // documentés dans l'inspecteur, avec leurs formes d'appel.
-    assert_eq!(UTILITAIRES_EXECUTION.len(), 4);
+    // Les utilitaires à formes fixes (cao-bulle, cao-parametres) sont
+    // documentés dans l'inspecteur ; cao-ecrire-sortie et cao-entree
+    // ont une forme par point existant (test dédié ci-dessous).
+    assert_eq!(UTILITAIRES_EXECUTION.len(), 2);
     assert!(
         UTILITAIRES_EXECUTION
             .iter()
@@ -77,16 +78,50 @@ fn vars_execution_sont_les_huit_de_la_doc() {
             .any(|utilitaire| utilitaire.nom == "cao-bulle"),
         "cao-bulle est documenté"
     );
-    let ecrire_sortie = UTILITAIRES_EXECUTION
-        .iter()
-        .find(|utilitaire| utilitaire.nom == "cao-ecrire-sortie")
-        .expect("cao-ecrire-sortie documenté");
-    assert_eq!(ecrire_sortie.appels.len(), 2, "info seule et info + sortie");
-    let entree = UTILITAIRES_EXECUTION
-        .iter()
-        .find(|utilitaire| utilitaire.nom == "cao-entree")
-        .expect("cao-entree documenté");
-    assert_eq!(entree.appels.len(), 1, "l'entrée se lit par son nom");
+}
+
+#[test]
+fn appels_utilitaires_par_point_existant() {
+    let mut editeur = editeur_test("appels-utilitaires");
+    let mut message = None;
+    let bulle = creer_bulle(&mut editeur, "Pompe");
+    editeur.creer_point_pour(&bulle, "sortie", "pression", "alice", &mut message);
+    editeur.creer_point_pour(&bulle, "entree", "tension", "alice", &mut message);
+
+    // cao-ecrire-sortie : l'info seule, puis une forme par sortie.
+    let sorties = editeur.appels_ecrire_sortie(&bulle);
+    assert_eq!(
+        sorties
+            .iter()
+            .map(|(appel, _)| appel.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "cao-ecrire-sortie \"info\"",
+            "cao-ecrire-sortie \"valeur\" pression",
+        ],
+        "une forme par point de sortie existant"
+    );
+    // cao-entree : une forme par entrée.
+    let entrees = editeur.appels_entree(&bulle);
+    assert_eq!(
+        entrees
+            .iter()
+            .map(|(appel, _)| appel.as_str())
+            .collect::<Vec<_>>(),
+        vec!["cao-entree tension"],
+        "une forme par point d'entrée existant"
+    );
+    // Sans points : l'info seule, aucune entrée.
+    let vide = creer_bulle(&mut editeur, "Vide");
+    assert_eq!(
+        editeur
+            .appels_ecrire_sortie(&vide)
+            .iter()
+            .map(|(appel, _)| appel.as_str())
+            .collect::<Vec<_>>(),
+        vec!["cao-ecrire-sortie \"info\""]
+    );
+    assert!(editeur.appels_entree(&vide).is_empty());
 }
 
 #[test]
