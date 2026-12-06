@@ -651,8 +651,13 @@ impl TableauBlanc {
                 SensPoint::Sortie => Color32::from_rgb(140, 220, 160),
             };
             peintre.circle_filled(centre, 4.5 * self.zoom, couleur);
-            let etiquette = etiquette_point(&point.nom, &point.type_point);
-            if self.zoom >= 0.35 && !point.type_point.is_empty() {
+            if self.zoom < 0.35 {
+                continue;
+            }
+            // Le type s'affiche à l'extérieur de la bulle, le nom à
+            // l'intérieur (révision utilisateur, cdc §4.2) ; s'ils
+            // coïncident, une seule étiquette côté type.
+            if !point.type_point.is_empty() {
                 peintre.text(
                     Pos2::new(
                         match sens {
@@ -665,9 +670,27 @@ impl TableauBlanc {
                         SensPoint::Entree => egui::Align2::RIGHT_CENTER,
                         SensPoint::Sortie => egui::Align2::LEFT_CENTER,
                     },
-                    &etiquette,
+                    &point.type_point,
                     FontId::proportional(10.0 * self.zoom),
                     couleur,
+                );
+            }
+            if !point.nom.is_empty() && point.nom != point.type_point {
+                peintre.text(
+                    Pos2::new(
+                        match sens {
+                            SensPoint::Entree => rect.left() + 8.0 * self.zoom,
+                            SensPoint::Sortie => rect.right() - 8.0 * self.zoom,
+                        },
+                        centre.y,
+                    ),
+                    match sens {
+                        SensPoint::Entree => egui::Align2::LEFT_CENTER,
+                        SensPoint::Sortie => egui::Align2::RIGHT_CENTER,
+                    },
+                    &point.nom,
+                    FontId::proportional(10.0 * self.zoom),
+                    Color32::from_rgb(200, 208, 224),
                 );
             }
         }
