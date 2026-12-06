@@ -109,9 +109,9 @@ fn appels_utilitaires_par_point_existant() {
             .collect::<Vec<_>>(),
         vec![
             "cao-ecrire-sortie \"info\"",
-            "cao-ecrire-sortie \"valeur\" pression",
+            "cao-ecrire-sortie \"valeur\" \"pression\"",
         ],
-        "une forme par point de sortie existant"
+        "une forme par point de sortie existant (nom entre guillemets)"
     );
     // cao-entree : une forme par entrée.
     let entrees = editeur.appels_entree(&bulle);
@@ -120,8 +120,8 @@ fn appels_utilitaires_par_point_existant() {
             .iter()
             .map(|(appel, _)| appel.as_str())
             .collect::<Vec<_>>(),
-        vec!["cao-entree tension"],
-        "une forme par point d'entrée existant"
+        vec!["cao-entree \"tension\""],
+        "une forme par point d'entrée existant (nom entre guillemets)"
     );
     // Sans points : l'info seule, aucune entrée.
     let vide = creer_bulle(&mut editeur, "Vide");
@@ -134,6 +134,95 @@ fn appels_utilitaires_par_point_existant() {
         vec!["cao-ecrire-sortie \"info\""]
     );
     assert!(editeur.appels_entree(&vide).is_empty());
+}
+
+#[test]
+fn points_nommes_uniques_par_bulle() {
+    let mut editeur = editeur_test("points-nommes");
+    let mut message = None;
+    let bulle = creer_bulle(&mut editeur, "Pompe");
+
+    // Nom explicite (avec espace) : c'est lui que les programmes
+    // désignent (cdc §4.2).
+    editeur.creer_point_nomme(
+        &bulle,
+        "sortie",
+        "pression de travail",
+        "pression",
+        "alice",
+        &mut message,
+    );
+    let point = editeur.points_de(&bulle)[0].0.clone();
+    assert_eq!(editeur.nom_du_point(&point), "pression de travail");
+
+    // Un doublon de nom est refusé, même avec un type différent.
+    editeur.creer_point_nomme(
+        &bulle,
+        "sortie",
+        "pression de travail",
+        "tension",
+        "alice",
+        &mut message,
+    );
+    assert_eq!(editeur.points_de(&bulle).len(), 1, "doublon de nom refusé");
+
+    // Deux entrées peuvent partager le même type avec des noms
+    // distincts.
+    editeur.creer_point_nomme(
+        &bulle,
+        "entree",
+        "secteur",
+        "tension",
+        "alice",
+        &mut message,
+    );
+    editeur.creer_point_nomme(
+        &bulle,
+        "entree",
+        "batterie",
+        "tension",
+        "alice",
+        &mut message,
+    );
+    assert_eq!(
+        editeur
+            .points_de(&bulle)
+            .iter()
+            .filter(|(_, sens, _)| *sens == SensPoint::Entree)
+            .count(),
+        2,
+        "deux entrées de même type, noms distincts"
+    );
+
+    // Le nom vide retombe sur le type.
+    editeur.creer_point_pour(&bulle, "sortie", "debit", "alice", &mut message);
+    let debit = editeur
+        .points_de(&bulle)
+        .iter()
+        .find(|(_, _, type_point)| type_point == "debit")
+        .map(|(reference, _, _)| reference.clone())
+        .unwrap();
+    assert_eq!(editeur.nom_du_point(&debit), "debit");
+
+    // Renommage : possible vers un nom libre, refusé vers un nom pris.
+    editeur.renommer_point(&debit, "débit utile", "alice", &mut message);
+    assert_eq!(editeur.nom_du_point(&debit), "débit utile");
+    editeur.renommer_point(&debit, "pression de travail", "alice", &mut message);
+    assert_eq!(
+        editeur.nom_du_point(&debit),
+        "débit utile",
+        "renommage vers un nom pris refusé"
+    );
+
+    // Les formes d'appel reprennent le nom, entre guillemets.
+    let appels = editeur.appels_ecrire_sortie(&bulle);
+    let sorties: Vec<_> = appels.iter().map(|(appel, _)| appel.as_str()).collect();
+    assert!(sorties.contains(&"cao-ecrire-sortie \"valeur\" \"pression de travail\""));
+    assert!(sorties.contains(&"cao-ecrire-sortie \"valeur\" \"débit utile\""));
+    let appels = editeur.appels_entree(&bulle);
+    let entrees: Vec<_> = appels.iter().map(|(appel, _)| appel.as_str()).collect();
+    assert!(entrees.contains(&"cao-entree \"secteur\""));
+    assert!(entrees.contains(&"cao-entree \"batterie\""));
 }
 
 #[test]
@@ -888,14 +977,14 @@ fn run_affiche_les_sorties_sous_les_bulles() {
     let premiere = creer_bulle(&mut editeur, "Premiere");
     editeur.saisir_champ(
         "codeDebut",
-        "cao-ecrire-sortie \"pression : 3 bar\" pression",
+        "cao-ecrire-sortie \"pression : 3 bar\" \"pression\"",
     );
     editeur.publier_champ("codeDebut", "alice", &mut message);
     editeur.creer_point_pour(&premiere, "sortie", "pression", "alice", &mut message);
     let deuxieme = creer_bulle(&mut editeur, "Deuxieme");
     editeur.saisir_champ(
         "codeDebut",
-        "cao-ecrire-sortie \"reçu : $(cao-entree pression)\"",
+        "cao-ecrire-sortie \"reçu : $(cao-entree \"pression\")\"",
     );
     editeur.publier_champ("codeDebut", "alice", &mut message);
     editeur.creer_point_pour(&deuxieme, "entree", "pression", "alice", &mut message);

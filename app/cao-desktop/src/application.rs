@@ -255,6 +255,9 @@ pub struct Editeur {
     outil: Outil,
     /// Tampon du type des prochains points placés.
     tampon_point_type: String,
+    /// Tampon du nom des prochains points placés (unique par bulle,
+    /// cdc §4.2 ; vide = le type servira de nom).
+    tampon_point_nom: String,
     /// Tracé de câble en cours (cdc §4.3).
     trace: Option<TraceCable>,
     /// Le prochain point créé depuis l'inspecteur est-il une entrée ?
@@ -294,6 +297,7 @@ impl Editeur {
             tampon_parametre_valeur: String::new(),
             outil: Outil::Selection,
             tampon_point_type: String::new(),
+            tampon_point_nom: String::new(),
             trace: None,
             inspecteur_point_entree: true,
             tampons_points: BTreeMap::new(),
@@ -436,10 +440,14 @@ impl Editeur {
                 let points = self
                     .points_de(&reference)
                     .into_iter()
-                    .map(|(reference, sens, type_point)| PointBord {
-                        reference,
-                        sens,
-                        type_point,
+                    .map(|(reference, sens, type_point)| {
+                        let nom = self.nom_du_point(&reference);
+                        PointBord {
+                            reference,
+                            sens,
+                            nom,
+                            type_point,
+                        }
                     })
                     .collect();
                 ElementAffiche {
@@ -474,6 +482,7 @@ impl Editeur {
         // propriétaire (environnement à la racine, bulle regardée
         // sinon), positionnés comme les bulles.
         for (reference, sens, type_point) in self.points_du_plateau() {
+            let nom = self.nom_du_point(&reference);
             elements.push(ElementAffiche {
                 position: self
                     .projet
@@ -482,7 +491,11 @@ impl Editeur {
                     .get(&reference)
                     .copied()
                     .unwrap_or((0.0, 0.0)),
-                corps: CorpsElement::Point { sens, type_point },
+                corps: CorpsElement::Point {
+                    sens,
+                    nom,
+                    type_point,
+                },
                 points: Vec::new(),
                 reference,
             });
@@ -589,10 +602,11 @@ impl Editeur {
             "cao-ecrire-sortie \"info\"".to_string(),
             "affiche l'info sous la bulle lors du Run",
         )];
-        for (_, sens, type_point) in self.points_de(reference) {
+        for (point, sens, _) in self.points_de(reference) {
             if sens == SensPoint::Sortie {
+                let nom = self.nom_du_point(&point);
                 appels.push((
-                    format!("cao-ecrire-sortie \"valeur\" {type_point}"),
+                    format!("cao-ecrire-sortie \"valeur\" \"{nom}\""),
                     "affiche l'info et transmet par cette sortie",
                 ));
             }
@@ -606,9 +620,10 @@ impl Editeur {
         self.points_de(reference)
             .into_iter()
             .filter(|(_, sens, _)| *sens == SensPoint::Entree)
-            .map(|(_, _, type_point)| {
+            .map(|(point, _, _)| {
+                let nom = self.nom_du_point(&point);
                 (
-                    format!("cao-entree {type_point}"),
+                    format!("cao-entree \"{nom}\""),
                     "valeur reçue sur cette entrée (via le câble)",
                 )
             })
@@ -646,6 +661,46 @@ impl Editeur {
     /// d'outils).
     pub fn saisir_type_point(&mut self, type_point: &str) {
         self.tampon_point_type = type_point.to_string();
+    }
+
+    /// Saisit le nom des prochains points placés (tests et barre
+    /// d'outils) ; vide = le type servira de nom.
+    pub fn saisir_nom_point(&mut self, nom: &str) {
+        self.tampon_point_nom = nom.to_string();
+    }
+
+    /// Le nom d'un point de connexion : celui de l'objet, sinon le
+    /// type (identifiant historique, cdc §4.2).
+    pub fn nom_du_point(&self, point: &Ref) -> String {
+        self.projet
+            .modele
+            .objet_vivant(point)
+            .and_then(|objet| objet.nom.clone())
+            .unwrap_or_else(|| self.champ_de(point, "typePoint"))
+    }
+
+    /// Le nom d'un point est-il déjà pris par un autre point de la
+    /// même bulle ? (unicité par bulle, cdc §4.2).
+    fn nom_point_pris(&self, bulle: &Ref, nom: &str, ignore: &Ref) -> bool {
+        !nom.is_empty()
+            && self
+                .points_de(bulle)
+                .into_iter()
+                .any(|(point, _, _)| point != *ignore && self.nom_du_point(&point) == nom)
+    }
+
+    /// Le nom par défaut d'un point dont le nom est laissé vide : le
+    /// type, suffixé (« tension 2 », « tension 3 », ...) s'il est
+    /// déjà pris dans la bulle (cdc §4.2).
+    fn nom_par_defaut(&self, bulle: &Ref, type_point: &str) -> String {
+        if !self.nom_point_pris(bulle, type_point, &Ref::racine()) {
+            return type_point.to_string();
+        }
+        let mut index = 2;
+        while self.nom_point_pris(bulle, &format!("{type_point} {index}"), &Ref::racine()) {
+            index += 1;
+        }
+        format!("{type_point} {index}")
     }
 
     /// Saisit le tampon du champ nom (tests et inspecteur).
@@ -852,6 +907,19 @@ impl Editeur {
                 }
             },
         };
+        let nom = if self.tampon_point_nom.trim().is_empty() {
+            self.nom_par_defaut(&proprietaire, &type_point)
+        } else {
+            self.tampon_point_nom.trim().to_string()
+        };
+        if self.nom_point_pris(&proprietaire, &nom, &Ref::racine()) {
+            signaler(
+                message,
+                format!("« {nom} » nomme déjà un point de ce tableau."),
+                true,
+            );
+            return;
+        }
         let point = match transaction.creer_point_connexion(&proprietaire, sens, &type_point) {
             Ok(point) => point,
             Err(erreur) => {
@@ -864,6 +932,7 @@ impl Editeur {
         // les points déjà présents du plateau).
         let position = (self.borner_x_point(sens, position.0), position.1);
         let _ = transaction.deplacer_objet(&point, position.0, position.1);
+        let _ = transaction.renommer_objet(&point, &nom);
         self.appliquer(transaction, message);
         self.selection = Some(point);
     }
@@ -880,9 +949,38 @@ impl Editeur {
         auteur: &str,
         message: &mut Option<Message>,
     ) {
+        self.creer_point_nomme(bulle, sens, "", type_point, auteur, message);
+    }
+
+    /// Crée un point de connexion **nommé** sur une bulle (cdc
+    /// §4.2). Le nom est unique par bulle (les programmes du Run le
+    /// désignent) ; vide = le type servira de nom. Deux entrées
+    /// peuvent partager le même type.
+    pub fn creer_point_nomme(
+        &mut self,
+        bulle: &Ref,
+        sens: &str,
+        nom: &str,
+        type_point: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
         let type_point = type_point.trim().to_string();
         if type_point.is_empty() {
             signaler(message, "Le type du point de connexion est vide.", true);
+            return;
+        }
+        let nom = if nom.trim().is_empty() {
+            self.nom_par_defaut(bulle, &type_point)
+        } else {
+            nom.trim().to_string()
+        };
+        if self.nom_point_pris(bulle, &nom, &Ref::racine()) {
+            signaler(
+                message,
+                format!("« {nom} » nomme déjà un point de cette bulle."),
+                true,
+            );
             return;
         }
         let sens = if sens == "sortie" { "sortie" } else { "entree" };
@@ -907,8 +1005,42 @@ impl Editeur {
             }
         };
         let _ = transaction.deplacer_objet(&point, position.0, position.1);
+        let _ = transaction.renommer_objet(&point, &nom);
         self.appliquer(transaction, message);
         self.tampons_points.insert(point, type_point);
+    }
+
+    /// Renomme un point de connexion (cdc §4.2) : le nom reste unique
+    /// par bulle.
+    pub fn renommer_point(
+        &mut self,
+        point: &Ref,
+        nom: &str,
+        auteur: &str,
+        message: &mut Option<Message>,
+    ) {
+        let nom = nom.trim().to_string();
+        if nom.is_empty() || nom == self.nom_du_point(point) {
+            return;
+        }
+        let Some(connexion) = self.projet.modele.points_connexion.get(point) else {
+            return;
+        };
+        let bulle = connexion.bulle.clone();
+        if self.nom_point_pris(&bulle, &nom, point) {
+            signaler(
+                message,
+                format!("« {nom} » nomme déjà un point de cette bulle."),
+                true,
+            );
+            return;
+        }
+        let mut transaction = Transaction::nouvelle(auteur, &self.projet.modele);
+        if let Err(erreur) = transaction.renommer_objet(point, &nom) {
+            signaler(message, erreur.to_string(), true);
+            return;
+        }
+        self.appliquer(transaction, message);
     }
 
     /// La position monde d'un point de connexion **sur le plateau
@@ -1983,6 +2115,11 @@ fn afficher_barre_outils(
                 .hint_text("type (tension, integer, ...)")
                 .desired_width(160.0)
                 .show(ui);
+            ui.label("nom :");
+            egui::TextEdit::singleline(&mut editeur.tampon_point_nom)
+                .hint_text("nom unique (vide = type)")
+                .desired_width(140.0)
+                .show(ui);
             ui.small("Cliquez le tableau pour placer le point.");
         }
         ui.separator();
@@ -2173,6 +2310,23 @@ fn afficher_inspecteur(
                 SensPoint::Entree => "← entrée",
                 SensPoint::Sortie => "sortie →",
             });
+            // Le nom du point (unique par bulle, cdc §4.2), éditable
+            // à côté de son type.
+            let cle_nom = format!("nom-point:{point}");
+            let nom_courant = editeur.nom_du_point(&point);
+            let tampon_nom = editeur.tampons.entry(cle_nom).or_default();
+            if tampon_nom.is_empty() {
+                tampon_nom.push_str(&nom_courant);
+            }
+            let reponse_nom = egui::TextEdit::singleline(tampon_nom)
+                .desired_width(110.0)
+                .hint_text("nom")
+                .show(ui)
+                .response;
+            let valeur_nom = tampon_nom.clone();
+            if reponse_nom.lost_focus() {
+                editeur.renommer_point(&point, &valeur_nom, auteur, message);
+            }
             let tampon = editeur.tampons_points.entry(point.clone()).or_default();
             let reponse = egui::TextEdit::singleline(tampon)
                 .desired_width(110.0)
@@ -2203,14 +2357,19 @@ fn afficher_inspecteur(
             .hint_text("type (tension, integer, ...)")
             .desired_width(150.0)
             .show(ui);
+        egui::TextEdit::singleline(&mut editeur.tampon_point_nom)
+            .hint_text("nom (vide = type)")
+            .desired_width(120.0)
+            .show(ui);
         if ui.small_button("+ point").clicked() {
             let sens = if editeur.inspecteur_point_entree {
                 "entree"
             } else {
                 "sortie"
             };
+            let nom = editeur.tampon_point_nom.clone();
             let type_point = editeur.tampon_point_type.clone();
-            editeur.creer_point_pour(&reference, sens, &type_point, auteur, message);
+            editeur.creer_point_nomme(&reference, sens, &nom, &type_point, auteur, message);
         }
     });
 
@@ -2346,6 +2505,21 @@ fn afficher_inspecteur_point(
     } else {
         "← entrée (gardée à gauche des sorties)"
     });
+    ui.label("Nom :");
+    let cle_nom = format!("nom-point:{reference}");
+    let nom_courant = editeur.nom_du_point(reference);
+    let tampon_nom = editeur.tampons.entry(cle_nom).or_default();
+    if tampon_nom.is_empty() {
+        tampon_nom.push_str(&nom_courant);
+    }
+    let reponse_nom = egui::TextEdit::singleline(tampon_nom)
+        .hint_text("nom unique dans la bulle")
+        .show(ui)
+        .response;
+    if reponse_nom.lost_focus() {
+        let valeur = tampon_nom.clone();
+        editeur.renommer_point(reference, &valeur, auteur, message);
+    }
     ui.label("Type :");
     let tampon = editeur.tampons.entry("typePoint".to_string()).or_default();
     let reponse = egui::TextEdit::singleline(tampon)
@@ -2379,8 +2553,8 @@ fn afficher_inspecteur_cable(
     };
     ui.label(format!(
         "sortie « {} » → entrée « {} »",
-        editeur.champ_de(&cable.sortie, "typePoint"),
-        editeur.champ_de(&cable.entree, "typePoint")
+        editeur.nom_du_point(&cable.sortie),
+        editeur.nom_du_point(&cable.entree)
     ));
     ui.label(format!("{} nœud(s) intermédiaire(s)", cable.noeuds.len()));
     ui.small("Outil « Type de segment » : cliquez un segment pour basculer droit ↔ courbé.");

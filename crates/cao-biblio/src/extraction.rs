@@ -131,6 +131,9 @@ fn points_extraits(modele: &Modele, bulle: &Ref) -> Vec<(Ref, PointBiblio)> {
                         .get(enfant)
                         .map(|point| point.sens.clone())
                         .unwrap_or_default(),
+                    nom: modele
+                        .objet_vivant(enfant)
+                        .and_then(|objet| objet.nom.clone()),
                     type_point: modele
                         .champs
                         .get(enfant)

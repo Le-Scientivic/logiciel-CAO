@@ -35,6 +35,8 @@ pub enum CorpsElement {
     Point {
         /// Le sens du point.
         sens: SensPoint,
+        /// Le nom unique du point (cdc §4.2).
+        nom: String,
         /// L'étiquette du type (`tension`, `integer`, ...).
         type_point: String,
     },
@@ -66,8 +68,22 @@ pub struct PointBord {
     pub reference: Ref,
     /// Le sens du point.
     pub sens: SensPoint,
+    /// Le nom unique du point dans sa bulle (cdc §4.2).
+    pub nom: String,
     /// L'étiquette du type (`tension`, `integer`, ...).
     pub type_point: String,
+}
+
+/// L'étiquette d'un point (cdc §4.2) : « nom : type », ou seulement
+/// l'un des deux s'ils coïncident ou manquent.
+pub fn etiquette_point(nom: &str, type_point: &str) -> String {
+    match (nom.is_empty(), type_point.is_empty(), nom == type_point) {
+        (true, true, _) => "(type)".to_string(),
+        (true, false, _) => type_point.to_string(),
+        (false, true, _) => nom.to_string(),
+        (false, false, true) => nom.to_string(),
+        (false, false, false) => format!("{nom} : {type_point}"),
+    }
 }
 
 /// Outil actif du tableau (cdc §4.2, §4.3).
@@ -555,7 +571,11 @@ impl TableauBlanc {
                     y += 12.0 * self.zoom;
                 }
             }
-            CorpsElement::Point { sens, type_point } => {
+            CorpsElement::Point {
+                sens,
+                nom,
+                type_point,
+            } => {
                 let taille = corps.taille() * self.zoom;
                 let rect = Rect::from_center_size(centre, taille);
                 let couleur = match sens {
@@ -578,11 +598,7 @@ impl TableauBlanc {
                 if self.zoom < 0.35 {
                     return;
                 }
-                let texte = if type_point.is_empty() {
-                    "(type)".to_string()
-                } else {
-                    type_point.clone()
-                };
+                let texte = etiquette_point(nom, type_point);
                 let (etiquette, fleche_gauche) = match sens {
                     SensPoint::Entree => (format!("← {texte}"), true),
                     SensPoint::Sortie => (format!("{texte} →"), false),
@@ -635,6 +651,7 @@ impl TableauBlanc {
                 SensPoint::Sortie => Color32::from_rgb(140, 220, 160),
             };
             peintre.circle_filled(centre, 4.5 * self.zoom, couleur);
+            let etiquette = etiquette_point(&point.nom, &point.type_point);
             if self.zoom >= 0.35 && !point.type_point.is_empty() {
                 peintre.text(
                     Pos2::new(
@@ -648,7 +665,7 @@ impl TableauBlanc {
                         SensPoint::Entree => egui::Align2::RIGHT_CENTER,
                         SensPoint::Sortie => egui::Align2::LEFT_CENTER,
                     },
-                    &point.type_point,
+                    &etiquette,
                     FontId::proportional(10.0 * self.zoom),
                     couleur,
                 );

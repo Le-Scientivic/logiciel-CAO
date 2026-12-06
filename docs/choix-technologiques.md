@@ -112,15 +112,15 @@ Le Run assemble les codes bash des bulles dans un **fichier programme**, l'exéc
   - `CAO_PROGRAMME` : chemin du fichier programme dans le conteneur ;
   - `CAO_SORTIES` : chemin du fichier `sorties.out` à écrire (info affichée sous la bulle) ;
   - `CAO_VALEURS` : chemin du fichier `valeurs.out` (valeurs des points de sortie, `ref|nom|valeur`) ;
-  - `CAO_LIAISONS` : chemin du fichier `liaisons.txt` (câbles du plateau, `LIAISON <ref source> <nom> <ref cible>`) ;
+  - `CAO_LIAISONS` : chemin du fichier `liaisons.txt` (câbles du plateau, `LIAISON <ref source> <nom source> <ref cible> <nom cible>`) ;
   - `CAO_ERREURS` : chemin du fichier `erreurs.out` (`ref|code|ligne`) ;
   - `CAO_BULLES` : chemin du fichier `bulles.txt` (données des bulles : noms, points, paramètres) ;
   - `CAO_PROJET` : nom du projet (journalisation) ;
   - `CAO_BULLE_COURANTE` : identifiant de la bulle en cours d'exécution (mise à jour par le runner).
-- **Programmes utilitaires livrés dans l'image** (le chaînage passe par les **câbles** : le nom d'une entrée/sortie est le type de son point) :
+- **Programmes utilitaires livrés dans l'image** (le chaînage passe par les **câbles** : un point y est désigné par son **nom**, unique dans sa bulle — passé entre guillemets pour admettre les espaces) :
   - `cao-ecrire-sortie "info"` : affiche l'info sous la bulle lors du Run (`numero|ref|texte` dans `$CAO_SORTIES`) ;
-  - `cao-ecrire-sortie "valeur" <sortie>` : en plus, transmet la valeur par le point de sortie nommé (qui doit exister sur la bulle) — `ref|nom|valeur` dans `$CAO_VALEURS` ;
-  - `cao-entree <nom>` : imprime la valeur reçue sur le point d'entrée nommé — celle écrite par la bulle reliée par le câble (`$CAO_LIAISONS` + `$CAO_VALEURS`) ;
+  - `cao-ecrire-sortie "valeur" "<nom de sortie>"` : en plus, transmet la valeur par le point de sortie nommé (qui doit exister sur la bulle) — `ref|nom|valeur` dans `$CAO_VALEURS` ;
+  - `cao-entree "<nom d'entrée>"` : imprime la valeur reçue sur le point d'entrée nommé — celle écrite par la bulle reliée par le câble (`$CAO_LIAISONS` + `$CAO_VALEURS`) ;
   - `cao-bulle [moi|precedente|prochaine]` : référence d'une bulle, dans l'ordre du programme ;
   - `cao-parametres [ref]` : paramètres d'une bulle (`nom=valeur` par ligne, défaut : la courante).
 - Image MOC : base `debian:bookworm-slim` (bash + coreutils) ; le runner et les utilitaires sont **embarqués dans la crate `cao-run`** (matérialisés dans `~/.cao/runner`, image reconstruite à chaque Run).

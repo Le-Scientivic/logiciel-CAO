@@ -64,6 +64,7 @@ Objectif : des ports typés sur les bulles, visibles et connectables, y compris 
 - [x] Affichage : les points sont des **éléments du tableau blanc** comme les bulles — position propre, déplaçables, insensibles au pan/zoom (révision utilisateur) ; boutons d'outil « ← Point d'entrée » / « Point de sortie → » + type.
 - [x] **Ordre garanti** : une sortie ne passe jamais à gauche d'une entrée du même plateau (bornage au déplacement et à la création).
 - [x] **Vue initiale** : un objet **environnement** invisible (unique par projet) porte les points placés à la racine — interactions avec l'environnement avant de plonger (révision utilisateur).
+- [x] **Nom + type** (révision utilisateur) : chaque point porte un **nom unique dans sa bulle** (désigné par les programmes du Run, entre guillemets) et un type libre ; deux entrées peuvent partager un type. Nom vide = type, suffixé si besoin ; nom stocké via `renommerObjet` (spec §7.1), éditable dans l'inspecteur et à la création (outil et inspecteur).
 
 **Critères d'acceptation** : une bulle parente avec 2 entrées et 1 sortie typées ; à l'intérieur, des sous-bulles connectées à ces points ; fermer/rouvrir : restitué. — **Terminée sauf câblage des sous-bulles aux points de bord (c'est l'objet de M3 : les câbles)** ; fermer/rouvrir testé.
 

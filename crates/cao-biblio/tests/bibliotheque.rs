@@ -142,6 +142,7 @@ fn instanciation_genere_les_actions_et_se_rejoue() {
             code_debut: "echo go".into(),
             code_fin: String::new(),
             points: vec![PointBiblio {
+                nom: None,
                 sens: "entree".into(),
                 type_point: "tension".into(),
                 position: (-250.0, 0.0),

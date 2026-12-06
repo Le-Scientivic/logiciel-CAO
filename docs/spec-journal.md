@@ -151,6 +151,7 @@ Actions nécessaires au MOC (points de connexion, câbles routables, code bash).
 
 - Le point vit dans son propriétaire (parent). Il est affiché **sur le tableau blanc, comme une bulle** : position propre via `deplacerObjet`, déplaçable, indépendant de la vue. Depuis le niveau supérieur, l'application le résume en **pastille sur le bord de sa bulle** (entrées à gauche, sorties à droite). Le sens est immuable ; l'application garantit l'ordre gauche/droite (une sortie jamais à gauche d'une entrée du même plateau, et réciproquement) en **bornant** les positions au déplacement comme à la création.
 - Le type du point vit dans son champ `typePoint` (posé par `creerPointConnexion`, redéfini par `definirChamp(refPoint)("typePoint")("nouveauType")`) ; suppression par `supprimerObjet` (le point n'a pas de contenu, pas de cascade au-delà de lui-même).
+- **Nom du point** (cdc §4.2) : le nom unique dans la bulle, désigné par les programmes du Run (`cao-entree`, `cao-ecrire-sortie`), vit dans l'attribut standard `renommerObjet` du point — aucune action dédiée, le format du journal est inchangé. L'**unicité** est garantie par l'application (pas par le noyau) ; un nom vide retombe sur le type, suffixé si besoin.
 - **Environnement** : objet de type `environnement` (créé par `creerObjet`, invisible, jamais affiché comme élément), unique par projet (un seul vivant). Dans la vue initiale, l'application y range les points placés : ce sont les interactions du système avec le monde extérieur.
 
 ### 7.2 Câbles routables — implémentée

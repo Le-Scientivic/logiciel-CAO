@@ -33,12 +33,16 @@ pub const CHAMP_VERSION: &str = "~version";
 pub const FICHIER_MANIFESTE: &str = "bibliotheque.json";
 
 /// Un point de connexion enregistré : **paramètre** de la fonction
-/// (`entree`) ou **retour** (`sortie`), avec son type et sa position
-/// sur le plateau intérieur de la bulle.
+/// (`entree`) ou **retour** (`sortie`), avec son nom unique, son type
+/// et sa position sur le plateau intérieur de la bulle (cdc §4.2).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PointBiblio {
     /// Le sens : `"entree"` ou `"sortie"`.
     pub sens: String,
+    /// Le nom du point (unique par bulle, utilisé par les programmes
+    /// du Run) ; absent = sans nom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nom: Option<String>,
     /// Le type libre (`tension`, `integer`, ...).
     pub type_point: String,
     /// La position sur le plateau intérieur.
@@ -338,6 +342,7 @@ mod tests {
             code_debut: "echo demarrage".into(),
             code_fin: String::new(),
             points: vec![PointBiblio {
+                nom: None,
                 sens: "entree".into(),
                 type_point: "tension".into(),
                 position: (-250.0, 0.0),

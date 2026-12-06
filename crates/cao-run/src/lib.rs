@@ -64,9 +64,11 @@ pub struct BulleRun {
     pub nom: String,
     /// Les paramètres : champs de base A0 + libres (hors codes).
     pub champs: BTreeMap<String, String>,
-    /// Les points de connexion : (sens, type) — le type fait le nom
-    /// des sorties et entrées de `cao-ecrire-sortie`/`cao-entree`.
-    pub points: Vec<(String, String)>,
+    /// Les points de connexion : (sens, nom, type) — le **nom**
+    /// (unique par bulle, espaces permis) fait l'identifiant des
+    /// sorties et entrées de `cao-ecrire-sortie`/`cao-entree` ; le
+    /// **type** reste la clé des câbles (cdc §4.2, §4.6).
+    pub points: Vec<(String, String, String)>,
     /// Le code bash de début.
     pub code_debut: String,
     /// Le code bash de fin.
@@ -120,7 +122,13 @@ pub fn bulles_du_plateau(modele: &Modele, plateau: &Ref) -> Vec<BulleRun> {
                         .and_then(|champs| champs.get("typePoint"))
                         .cloned()
                         .unwrap_or_default();
-                    (sens, type_point)
+                    // Le nom du point : celui de l'objet, sinon le
+                    // type (identifiant historique, cdc §4.2).
+                    let nom = modele
+                        .objet_vivant(point)
+                        .and_then(|objet| objet.nom.clone())
+                        .unwrap_or_else(|| type_point.clone());
+                    (sens, nom, type_point)
                 })
                 .collect();
             BulleRun {
@@ -166,15 +174,22 @@ pub fn texte_programme(bulles: &[BulleRun]) -> String {
 
 /// Le fichier des données des bulles : l'ordre des `BULLE` fait
 /// l'ordre `cao-bulle precedente/prochaine`, les `CHAMP` les
-/// paramètres de `cao-parametres`, les `POINT` les sorties et
-/// entrées nommées (par leur type).
+/// paramètres de `cao-parametres`, les `POINT` (format `|`
+/// séparateur — noms et types peuvent contenir des espaces) les
+/// sorties et entrées **nommées** de `cao-ecrire-sortie`/`cao-entree`.
 pub fn texte_bulles(bulles: &[BulleRun], projet: &str) -> String {
+    let plat = |texte: &str| texte.replace('|', " ");
     let mut texte = format!("PROJET {projet}\n");
     for bulle in bulles {
         texte.push_str(&format!("BULLE {}\n", bulle.reference.comme_chaine()));
         texte.push_str(&format!("NOM {}\n", bulle.nom));
-        for (sens, type_point) in &bulle.points {
-            texte.push_str(&format!("POINT {sens} {type_point}\n"));
+        for (sens, nom, type_point) in &bulle.points {
+            texte.push_str(&format!(
+                "POINT|{}|{}|{}\n",
+                plat(sens),
+                plat(nom),
+                plat(type_point)
+            ));
         }
         for (nom, valeur) in &bulle.champs {
             // Une valeur sur une seule ligne (format plat).
@@ -186,9 +201,10 @@ pub fn texte_bulles(bulles: &[BulleRun], projet: &str) -> String {
 }
 
 /// Le fichier des câbles du plateau (cdc §4.3, §4.6) : une ligne
-/// `LIAISON <ref source> <nom> <ref cible>` par câble vivant — le
-/// nom est le type (partagé) des deux points reliés. `cao-entree`
-/// s'en sert pour retrouver la valeur émise par la bulle source.
+/// `LIAISON|<ref source>|<nom source>|<ref cible>|<nom cible>` par
+/// câble vivant — les noms (avec espaces permis) sont ceux des points
+/// reliés, le type reste la clé des câbles. `cao-entree` s'en sert
+/// pour retrouver la valeur émise par la bulle source.
 /// `proprietaire` : le porte-câbles du plateau — la bulle regardée,
 /// ou l'environnement dans la vue initiale.
 pub fn texte_liaisons(modele: &Modele, proprietaire: &Ref) -> String {
@@ -206,16 +222,25 @@ pub fn texte_liaisons(modele: &Modele, proprietaire: &Ref) -> String {
         .filter_map(|(_, cable)| {
             let source = modele.points_connexion.get(&cable.sortie)?;
             let cible = modele.points_connexion.get(&cable.entree)?;
-            let nom = modele
+            let nom_de = |point: &Ref, type_par_defaut: &str| {
+                modele
+                    .objet_vivant(point)
+                    .and_then(|objet| objet.nom.clone())
+                    .unwrap_or_else(|| type_par_defaut.to_string())
+                    .replace('|', " ")
+            };
+            let type_source = modele
                 .champs
                 .get(&cable.sortie)
                 .and_then(|champs| champs.get("typePoint"))
                 .cloned()
                 .unwrap_or_default();
             Some(format!(
-                "LIAISON {} {nom} {}\n",
+                "LIAISON|{}|{}|{}|{}\n",
                 source.bulle.comme_chaine(),
-                cible.bulle.comme_chaine()
+                nom_de(&cable.sortie, &type_source),
+                cible.bulle.comme_chaine(),
+                nom_de(&cable.entree, &type_source),
             ))
         })
         .collect()
@@ -411,8 +436,16 @@ mod tests {
                     ("tension".to_string(), "12 V".to_string()),
                 ]),
                 points: vec![
-                    ("entree".to_string(), "tension".to_string()),
-                    ("sortie".to_string(), "pression".to_string()),
+                    (
+                        "entree".to_string(),
+                        "alimentation".to_string(),
+                        "tension".to_string(),
+                    ),
+                    (
+                        "sortie".to_string(),
+                        "pression de travail".to_string(),
+                        "pression".to_string(),
+                    ),
                 ],
                 code_debut: "cao-ecrire-sortie \"hello\"".into(),
                 code_fin: String::new(),
@@ -449,8 +482,10 @@ mod tests {
         assert!(position_aaa < position_bbb, "ordre du journal");
         assert!(texte.contains("NOM Première\n"));
         assert!(
-            texte.contains("POINT entree tension\nPOINT sortie pression\n"),
-            "les points font les entrées/sorties nommées"
+            texte.contains(
+                "POINT|entree|alimentation|tension\nPOINT|sortie|pression de travail|pression\n"
+            ),
+            "les points nommés font les entrées/sorties des programmes"
         );
         assert!(texte.contains("CHAMP action=Écrire une sortie\n"));
         assert!(texte.contains("CHAMP tension=12 V\n"));

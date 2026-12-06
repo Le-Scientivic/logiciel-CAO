@@ -135,6 +135,9 @@ fn creer(
             .creer_point_connexion(&reference, &point.sens, &point.type_point)
             .map_err(|erreur| ErreurBiblio::Transaction(erreur.to_string()))?;
         let _ = transaction.deplacer_objet(&point_ref, point.position.0, point.position.1);
+        if let Some(nom) = &point.nom {
+            let _ = transaction.renommer_objet(&point_ref, nom);
+        }
         points.push(point_ref);
     }
     // Sous-bulles : leurs points servent d'adresses aux câbles.

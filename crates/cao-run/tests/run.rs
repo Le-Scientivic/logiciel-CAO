@@ -55,12 +55,15 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
             // Le motif INCON[N]U ne se matche pas lui-même (sa
             // propre ligne reste intacte) : il remplace INCONNU dans
             // la ligne de b2, encore non lue par le runner.
-            "sed -i 's/INCON[N]U/chose/' \"$CAO_PROGRAMME\"\ncao-ecrire-sortie \"pression : 3 bar\" pression",
+            "sed -i 's/INCON[N]U/chose/' \"$CAO_PROGRAMME\"\ncao-ecrire-sortie \"pression : 3 bar\" \"pression de travail\"",
         )
         .expect("code b1");
     let sortie_b1 = transaction
         .creer_point_connexion(&b1, "sortie", "pression")
         .expect("sortie de b1");
+    transaction
+        .renommer_objet(&sortie_b1, "pression de travail")
+        .expect("nom de la sortie de b1");
     let b2 = transaction
         .creer_objet(&projet, TypeObjet::BulleA0)
         .expect("b2");
@@ -75,13 +78,16 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
         .creer_point_connexion(&b2, "entree", "pression")
         .expect("entrée de b2");
     transaction
+        .renommer_objet(&entree_b2, "pression entrante")
+        .expect("nom de l'entrée de b2");
+    transaction
         .creer_cable(&environnement, &sortie_b1, &entree_b2)
         .expect("câble b1 -> b2");
     transaction
         .definir_champ(
             &b2,
             "codeDebut",
-            "cao-ecrire-sortie \"reçu : $(cao-entree pression) INCONNU\"",
+            "cao-ecrire-sortie \"reçu : $(cao-entree \"pression entrante\") INCONNU\"",
         )
         .expect("code b2");
     let b3 = transaction
@@ -107,7 +113,7 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
     let liaisons = texte_liaisons(&modele, &environnement);
     assert!(
         liaisons.contains(&format!(
-            "LIAISON {} pression {}\n",
+            "LIAISON|{}|pression de travail|{}|pression entrante\n",
             b1.comme_chaine(),
             b2.comme_chaine()
         )),
