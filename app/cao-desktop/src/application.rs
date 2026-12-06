@@ -1694,6 +1694,50 @@ impl Editeur {
         }
     }
 
+    /// Annule la dernière transaction (Ctrl+Z, cdc §3) : ses entrées
+    /// quittent le journal pour la pile d'annulation ; l'état de
+    /// l'éditeur est réconcilié avec le modèle rejoué.
+    pub fn annuler(&mut self, message: &mut Option<Message>) {
+        match self.projet.annuler() {
+            Ok(true) => self.reconcilier(),
+            Ok(false) => {}
+            Err(erreur) => signaler(message, erreur.to_string(), true),
+        }
+    }
+
+    /// Rétablit la dernière transaction annulée (Ctrl+Y, cdc §3).
+    pub fn retablir(&mut self, message: &mut Option<Message>) {
+        match self.projet.retablir() {
+            Ok(true) => self.reconcilier(),
+            Ok(false) => {}
+            Err(erreur) => signaler(message, erreur.to_string(), true),
+        }
+    }
+
+    /// Réconcilie l'état de l'éditeur avec le modèle après un retour
+    /// dans l'historique : sélection et pile de navigation ne gardent
+    /// que des objets vivants, un tracé de câble abandonné si son
+    /// point de départ a disparu.
+    fn reconcilier(&mut self) {
+        let vivant = |reference: &Ref| self.projet.modele.objet_vivant(reference).is_some();
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|selection| !vivant(selection))
+        {
+            self.selection = None;
+        }
+        self.pile.retain(vivant);
+        if self
+            .trace
+            .as_ref()
+            .is_some_and(|trace| !vivant(&trace.depart))
+        {
+            self.trace = None;
+        }
+        self.tampons_points.retain(|point, _| vivant(point));
+    }
+
     fn appliquer(&mut self, transaction: Transaction, message: &mut Option<Message>) {
         if let Err(erreur) = self.projet.appliquer(transaction) {
             signaler(message, erreur.to_string(), true);
@@ -1880,6 +1924,21 @@ fn afficher_editeur(
     // Raccourcis clavier globaux de l'éditeur.
     if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
         enregistrer(editeur, message);
+    }
+    // Ctrl+Z / Ctrl+Y : annulation et rétablissement (cdc §3) —
+    // sauf si un champ de saisie a le focus (l'annulation y est
+    // locale au texte).
+    let saisie_active = ui.ctx().egui_wants_keyboard_input();
+    if !saisie_active {
+        if ui.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z)) {
+            editeur.annuler(message);
+        }
+        if ui.input(|i| {
+            (i.modifiers.command && i.key_pressed(egui::Key::Y))
+                || (i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z))
+        }) {
+            editeur.retablir(message);
+        }
     }
     if ui.input(|i| i.key_pressed(egui::Key::Delete)) && editeur.selection.is_some() {
         editeur.supprimer_selection(auteur, message);

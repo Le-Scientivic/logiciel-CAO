@@ -127,6 +127,89 @@ fn appels_parametres_par_parametre_existant() {
 }
 
 #[test]
+fn annuler_et_retablir() {
+    let mut editeur = editeur_test("annuler-retablir");
+    let mut message = None;
+
+    // Annuler la création de la racine (seule transaction d'un projet
+    // neuf) est refusé : le journal est restitué.
+    let entrees_avant = editeur.projet().journal.entrees.len();
+    editeur.annuler(&mut message);
+    assert_eq!(
+        editeur.projet().journal.entrees.len(),
+        entrees_avant,
+        "l'annulation de la création de la racine est refusée"
+    );
+
+    // Ctrl+Z retire la dernière transaction ; Ctrl+Y la remet. Une
+    // bulle nommée, c'est deux transactions (création puis
+    // renommage) : deux annulations.
+    let bulle = creer_bulle(&mut editeur, "Pompe");
+    assert_eq!(editeur.elements().len(), 1);
+    editeur.annuler(&mut message); // le renommage
+    assert_eq!(editeur.elements().len(), 1, "seul le nom est annulé");
+    editeur.annuler(&mut message); // la création
+    assert!(editeur.elements().is_empty(), "la création est annulée");
+    editeur.retablir(&mut message);
+    editeur.retablir(&mut message);
+    assert_eq!(editeur.elements().len(), 1, "la création est rétablie");
+    assert_eq!(
+        editeur.elements()[0].reference,
+        bulle,
+        "le rejeu redonne la même référence"
+    );
+
+    // Une nouvelle manipulation vide la pile : le rétablissement ne
+    // fait plus rien.
+    editeur.annuler(&mut message);
+    editeur.annuler(&mut message);
+    let autre = creer_bulle(&mut editeur, "Autre");
+    editeur.retablir(&mut message);
+    editeur.retablir(&mut message);
+    assert_eq!(
+        editeur.elements().len(),
+        1,
+        "une nouvelle manipulation vide la pile d'annulation"
+    );
+    assert_eq!(editeur.elements()[0].reference, autre);
+
+    // Annulations en chaîne, puis rétablissements dans l'ordre.
+    editeur.annuler(&mut message);
+    editeur.annuler(&mut message);
+    assert!(editeur.elements().is_empty(), "tout est annulé");
+    editeur.retablir(&mut message);
+    editeur.retablir(&mut message);
+    assert_eq!(editeur.elements().len(), 1, "tout est rétabli");
+    assert_eq!(editeur.elements()[0].reference, autre);
+}
+
+#[test]
+fn annulation_reconcilie_la_navigation() {
+    let mut editeur = editeur_test("annuler-navigation");
+    let mut message = None;
+    let bulle = creer_bulle(&mut editeur, "Système");
+    entrer(&mut editeur, &bulle);
+    creer_bulle(&mut editeur, "Intérieure");
+    assert_eq!(editeur.elements().len(), 1, "vue intérieure");
+
+    // Annuler la bulle englobante depuis l'intérieur : la pile de
+    // navigation ne garde que des objets vivants (une bulle nommée =
+    // deux transactions : création, puis renommage).
+    editeur.annuler(&mut message); // le renommage intérieur
+    editeur.annuler(&mut message); // la création intérieure
+    assert_eq!(editeur.elements().len(), 0);
+    editeur.annuler(&mut message); // le renommage de l'englobante
+    editeur.annuler(&mut message); // la création de l'englobante
+    let racine = editeur.projet().racine.clone();
+    let nouvelle = creer_bulle(&mut editeur, "À la racine");
+    assert_eq!(
+        editeur.projet().parent_de(&nouvelle).as_ref(),
+        Some(&racine),
+        "la navigation est retombée sur la vue racine après annulation"
+    );
+}
+
+#[test]
 fn appels_utilitaires_par_point_existant() {
     let mut editeur = editeur_test("appels-utilitaires");
     let mut message = None;

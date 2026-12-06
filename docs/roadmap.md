@@ -97,6 +97,7 @@ Objectif : des bulles réutilisables entre projets, en fonctions avec dépendanc
 - [x] **Câbles dans la bibliothèque** : les câbles du plateau d'une bulle enregistrée suivent la fonction (ils étaient perdus à l'insertion).
 - [x] **Sens effectif des points rapportés** (amende M2/M3) : depuis l'intérieur d'une bulle, son entrée est une source et sa sortie un puits — l'entrée de la bulle regardée alimente les entrées des sous-bulles (le cœur valide le sens effectif au rejeu ; l'environnement garde la convention A0).
 - [x] **Projets récents** : la page d'accueil liste les dix derniers journaux ouverts ou créés (`~/.cao/projets_recents.json`), les projets disparus sont oubliés.
+- [x] **Annuler / rétablir (Ctrl+Z / Ctrl+Y)** : la dernière transaction quitte le journal pour une pile d'annulation en mémoire (cdc §3) ; rétablir la remet à la fin. Rejeu sans ces entrées, refus si le rejeu échoue (racine), pile vidée par une nouvelle manipulation ou une compaction, état de l'éditeur réconcilié (sélection, navigation, tracé).
 
 ## Phase M5 — Exécution (Run) — Terminée
 

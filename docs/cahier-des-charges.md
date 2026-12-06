@@ -56,6 +56,7 @@ Séparation stricte **cœur / UI** maintenue : le cœur (modèle, journal, fusio
 - **Fusion** : entrelacement par préfixe commun, blocs déplaçables et retirable avec revalidation par rejeu, conflits décrits et résolus manuellement.
 - **Compaction** : manuelle, supprime actions annulées et objets supprimés, produit une marque de convergence.
 - **Synchronisation** : transport git, fusion sémantique faite par l'application (à brancher en phase dédiée).
+- **Annuler / rétablir (Ctrl+Z / Ctrl+Y)** : la dernière transaction (unité regroupée du journal) quitte le journal pour une **pile d'annulation** en mémoire — le « fichier temporaire » de l'utilisateur ; Ctrl+Y la remet à la fin du journal, dans l'ordre d'origine. Le modèle est **rejoué** sans ces entrées (aucune action inverse à écrire). Refusé si le rejeu échoue (ex. annuler la création de la racine) : le journal est restitué. Une nouvelle manipulation ou une compaction **vide la pile** ; le fichier projet n'est touché qu'à l'enregistrement (Ctrl+S).
 
 Les nouvelles fonctionnalités MOC (points de connexion, câbles, paramètres libres, code bash) s'expriment **comme des actions et des champs du journal** : elles héritent gratuitement de la fusion et de la compaction.
 
