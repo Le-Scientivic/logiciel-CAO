@@ -74,21 +74,55 @@ fn vars_execution_sont_les_huit_de_la_doc() {
             .all(|(_, stockee)| !stockee.is_empty()),
         "chaque variable a sa description"
     );
-    // Les utilitaires à formes fixes (cao-bulle, cao-parametres) sont
-    // documentés dans l'inspecteur ; cao-ecrire-sortie et cao-entree
-    // ont une forme par point existant (test dédié ci-dessous).
-    assert_eq!(UTILITAIRES_EXECUTION.len(), 2);
-    assert!(
-        UTILITAIRES_EXECUTION
-            .iter()
-            .any(|utilitaire| utilitaire.nom == "cao-parametres"),
-        "cao-parametres est documenté"
-    );
+    // L'utilitaire à formes fixes (cao-bulle) est documenté dans
+    // l'inspecteur ; cao-ecrire-sortie, cao-entree et cao-parametres
+    // ont une forme par point ou paramètre existant (tests dédiés
+    // ci-dessous).
+    assert_eq!(UTILITAIRES_EXECUTION.len(), 1);
     assert!(
         UTILITAIRES_EXECUTION
             .iter()
             .any(|utilitaire| utilitaire.nom == "cao-bulle"),
         "cao-bulle est documenté"
+    );
+}
+
+#[test]
+fn appels_parametres_par_parametre_existant() {
+    let mut editeur = editeur_test("appels-parametres");
+    let mut message = None;
+    let bulle = creer_bulle(&mut editeur, "Pompe");
+    editeur.traiter_evenement(
+        EvenementTableau::Selection(bulle.clone()),
+        "alice",
+        &mut message,
+    );
+    editeur.ajouter_parametre("valeur constante", "12 V", "alice", &mut message);
+    editeur.ajouter_parametre("pression", "3 bar", "alice", &mut message);
+
+    // Une forme par paramètre libre (nom entre guillemets), puis les
+    // formes génériques.
+    let appels = editeur.appels_parametres(&bulle);
+    let formes: Vec<_> = appels.iter().map(|(appel, _)| appel.as_str()).collect();
+    assert!(
+        formes.contains(&"cao-parametres \"valeur constante\""),
+        "une forme par paramètre libre, nom entre guillemets"
+    );
+    assert!(formes.contains(&"cao-parametres \"pression\""));
+    assert!(formes.contains(&"cao-parametres"));
+    assert!(formes.contains(&"cao-parametres \"<nom>\" <ref>"));
+    assert_eq!(formes[formes.len() - 2], "cao-parametres");
+    assert_eq!(formes[formes.len() - 1], "cao-parametres \"<nom>\" <ref>");
+
+    // Sans paramètre libre : les formes génériques seules.
+    let vide = creer_bulle(&mut editeur, "Vide");
+    assert_eq!(
+        editeur
+            .appels_parametres(&vide)
+            .iter()
+            .map(|(appel, _)| appel.as_str())
+            .collect::<Vec<_>>(),
+        vec!["cao-parametres", "cao-parametres \"<nom>\" <ref>"]
     );
 }
 

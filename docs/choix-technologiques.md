@@ -122,7 +122,7 @@ Le Run assemble les codes bash des bulles dans un **fichier programme**, l'exéc
   - `cao-ecrire-sortie "valeur" "<nom de sortie>"` : en plus, transmet la valeur par le point de sortie nommé (qui doit exister sur la bulle) — `ref|nom|valeur` dans `$CAO_VALEURS` ;
   - `cao-entree "<nom d'entrée>"` : imprime la valeur reçue sur le point d'entrée nommé — celle écrite par la bulle reliée par le câble (`$CAO_LIAISONS` + `$CAO_VALEURS`) ;
   - `cao-bulle [moi|precedente|prochaine]` : référence d'une bulle, dans l'ordre du programme ;
-  - `cao-parametres [ref]` : paramètres d'une bulle (`nom=valeur` par ligne, défaut : la courante).
+  - `cao-parametres [ref]` : tous les paramètres d'une bulle (`nom=valeur` par ligne, défaut : la courante) ; `cao-parametres "<nom>" [ref]` : la valeur du paramètre nommé (guillemets : le nom peut contenir des espaces).
 - Image MOC : base `debian:bookworm-slim` (bash + coreutils) ; le runner et les utilitaires sont **embarqués dans la crate `cao-run`** (matérialisés dans `~/.cao/runner`, image reconstruite à chaque Run).
 
 ### 6.4 Sorties

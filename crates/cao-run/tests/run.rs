@@ -74,6 +74,9 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
     transaction
         .definir_champ(&b2, "tension", "24 V")
         .expect("tension b2");
+    transaction
+        .definir_champ(&b2, "tension maxi", "48 V")
+        .expect("tension maxi b2");
     let entree_b2 = transaction
         .creer_point_connexion(&b2, "entree", "pression")
         .expect("entrée de b2");
@@ -103,7 +106,7 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
         .definir_champ(
             &b3,
             "codeFin",
-            "REF=$(cao-bulle precedente)\ncao-ecrire-sortie \"params : $(cao-parametres \"$REF\" | head -n 1)\"",
+            "REF=$(cao-bulle precedente)\ncao-ecrire-sortie \"params : $(cao-parametres \"$REF\" | head -n 1)\"\ncao-ecrire-sortie \"tension maxi : $(cao-parametres \"tension maxi\" \"$REF\")\"",
         )
         .expect("code b3");
 
@@ -131,7 +134,7 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
         "erreurs inattendues : {:?}",
         resultats.erreurs
     );
-    assert_eq!(resultats.sorties.len(), 3, "trois sorties");
+    assert_eq!(resultats.sorties.len(), 4, "quatre sorties");
     assert_eq!(resultats.sorties[0].reference, b1);
     assert_eq!(resultats.sorties[0].texte, "pression : 3 bar");
     // Le câble : l'entrée « pression » de b2 vaut la sortie de b1,
@@ -146,6 +149,11 @@ fn trois_bulles_chainees_par_cable_dans_docker() {
     assert_eq!(
         resultats.sorties[2].texte, "params : action=Transformer",
         "paramètres de la précédente récupérés"
+    );
+    assert_eq!(resultats.sorties[3].reference, b3);
+    assert_eq!(
+        resultats.sorties[3].texte, "tension maxi : 48 V",
+        "valeur d'un paramètre nommé (avec espaces) récupérée"
     );
     std::fs::remove_dir_all(&dossier).ok();
 }

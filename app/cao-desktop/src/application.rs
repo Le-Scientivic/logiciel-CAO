@@ -94,36 +94,21 @@ pub struct UtilitaireExecution {
     pub appels: &'static [(&'static str, &'static str)],
 }
 
-/// Programmes utilitaires de l'image du Run (cdc §4.6), affichés en
-/// menus dépliants dans l'inspecteur.
 /// Programmes utilitaires de l'image du Run (cdc §4.6) dont les
 /// formes d'appel sont **fixes**, affichés en menus dépliants dans
-/// l'inspecteur. `cao-ecrire-sortie` et `cao-entree` ont des formes
-/// **par point existant** de la bulle sélectionnée
-/// ([`Editeur::appels_ecrire_sortie`], [`Editeur::appels_entree`]).
-pub const UTILITAIRES_EXECUTION: [UtilitaireExecution; 2] = [
-    UtilitaireExecution {
-        nom: "cao-bulle",
-        appels: &[
-            ("cao-bulle moi", "référence de la bulle courante"),
-            ("cao-bulle precedente", "référence de la bulle précédente"),
-            ("cao-bulle prochaine", "référence de la bulle suivante"),
-        ],
-    },
-    UtilitaireExecution {
-        nom: "cao-parametres",
-        appels: &[
-            (
-                "cao-parametres",
-                "paramètres de la bulle courante (nom=valeur)",
-            ),
-            (
-                "cao-parametres <ref>",
-                "paramètres d'une autre bulle, par sa référence",
-            ),
-        ],
-    },
-];
+/// l'inspecteur. `cao-ecrire-sortie`, `cao-entree` et
+/// `cao-parametres` ont des formes **par point ou paramètre existant**
+/// de la bulle sélectionnée
+/// ([`Editeur::appels_ecrire_sortie`], [`Editeur::appels_entree`],
+/// [`Editeur::appels_parametres`]).
+pub const UTILITAIRES_EXECUTION: [UtilitaireExecution; 1] = [UtilitaireExecution {
+    nom: "cao-bulle",
+    appels: &[
+        ("cao-bulle moi", "référence de la bulle courante"),
+        ("cao-bulle precedente", "référence de la bulle précédente"),
+        ("cao-bulle prochaine", "référence de la bulle suivante"),
+    ],
+}];
 
 /// Message éphémère affiché en surimpression.
 pub struct Message {
@@ -628,6 +613,31 @@ impl Editeur {
                 )
             })
             .collect()
+    }
+
+    /// Les formes d'appel de `cao-parametres` pour une bulle (cdc
+    /// §4.6) : **une par paramètre libre existant** (le nom entre
+    /// guillemets), puis les formes génériques.
+    pub fn appels_parametres(&self, reference: &Ref) -> Vec<(String, &'static str)> {
+        let mut appels: Vec<(String, &'static str)> = self
+            .parametres_libres(reference)
+            .into_iter()
+            .map(|(nom, _)| {
+                (
+                    format!("cao-parametres \"{nom}\""),
+                    "valeur de ce paramètre de la bulle",
+                )
+            })
+            .collect();
+        appels.push((
+            "cao-parametres".to_string(),
+            "tous les paramètres de la bulle courante (nom=valeur)",
+        ));
+        appels.push((
+            "cao-parametres \"<nom>\" <ref>".to_string(),
+            "la valeur d'un paramètre d'une autre bulle, par sa référence",
+        ));
+        appels
     }
 
     /// Le fil d'Ariane (racine puis bulles visitées).
@@ -2432,6 +2442,17 @@ fn afficher_inspecteur(
                     ui.small("(aucune entrée sur cette bulle)");
                 }
                 for (appel, description) in appels {
+                    appel_copiable(ui, message, &appel, description);
+                }
+            });
+        egui::CollapsingHeader::new("cao-parametres")
+            .default_open(false)
+            .show(ui, |ui| {
+                let libres = editeur.parametres_libres(&reference);
+                if libres.is_empty() {
+                    ui.small("(aucun paramètre libre sur cette bulle)");
+                }
+                for (appel, description) in editeur.appels_parametres(&reference) {
                     appel_copiable(ui, message, &appel, description);
                 }
             });
